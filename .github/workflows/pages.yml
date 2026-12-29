@@ -3,6 +3,11 @@ name: Publish to GitHub Pages
 on:
   push:
     branches: [main]
+  # While the Pages source is set to a branch, GitHub also publishes the README on every push.
+  # Running again after that puts the game back. Not needed once the source is GitHub Actions.
+  workflow_run:
+    workflows: ['pages build and deployment']
+    types: [completed]
   workflow_dispatch:
 
 permissions:

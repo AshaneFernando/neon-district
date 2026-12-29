@@ -28,12 +28,12 @@ function drive(axis: 'x' | 'z', at: number, from: number, to: number) {
   return { arrived: (to - along()) * dir <= 0, lowest };
 }
 
-test('can drive across the whole city both ways without falling through', () => {
-  for (const r of [drive('x', 104, -450, 440), drive('z', 84, -455, 380), drive('z', 196, 295, -455), drive('x', -462, 440, -450)]) {
-    expect(r.arrived).toBe(true);
-    expect(r.lowest).toBeGreaterThan(0.2);
-  }
-});
+// Each drive simulates up to a minute and a half, which needs longer than the default limit on slow machines.
+test.each([['x', 104, -450, 440], ['z', 84, -455, 380], ['z', 196, 295, -455], ['x', -462, 440, -450]] as const)('drives along %s at %i from %i to %i without falling through', (axis, at, from, to) => {
+  const r = drive(axis, at, from, to);
+  expect(r.arrived).toBe(true);
+  expect(r.lowest).toBeGreaterThan(0.2);
+}, 60_000);
 
 test('every spawn point stands on solid ground', () => {
   for (const s of city.spawns) {
