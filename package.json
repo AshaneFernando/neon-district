@@ -1,0 +1,37 @@
+{
+  "name": "calder-run",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "client",
+    "shared"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "npm run dev -w client",
+    "dev:phone": "npm run dev -w client -- --host",
+    "build": "npm run build -w client && npm run budget",
+    "preview": "npm run preview -w client",
+    "typecheck": "tsc --noEmit -p client && tsc --noEmit -p shared",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "budget": "node tools/check-budget.mjs",
+    "assets": "node tools/build-assets.mjs && node tools/build-icons.mjs"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
+    "@playwright/test": "1.66.1",
+    "@types/three": "0.187.0",
+    "ktx2-encoder": "0.6.0",
+    "meshoptimizer": "1.3.0",
+    "sharp": "0.35.6",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}

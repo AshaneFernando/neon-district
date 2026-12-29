@@ -1,0 +1,36 @@
+/** One tick of player intent. This is the only thing a client sends about its own movement. */
+export interface InputFrame {
+  /** Strafe, -1 left to 1 right. */
+  moveX: number;
+  /** Forward, -1 back to 1 forward. */
+  moveY: number;
+  /** Camera yaw in radians. At 0 the camera looks along -Z. */
+  yaw: number;
+  sprint: boolean;
+  walk: boolean;
+  jump: boolean;
+}
+
+export const emptyInput = (): InputFrame => ({
+  moveX: 0, moveY: 0, yaw: 0, sprint: false, walk: false, jump: false,
+});
+
+const axis = (v: number): number => (Number.isFinite(v) ? Math.min(1, Math.max(-1, v)) : 0);
+
+/** Makes any input safe to simulate: finite, in range, and never faster on the diagonal. */
+export function sanitizeInput(input: InputFrame): InputFrame {
+  let moveX = axis(input.moveX);
+  let moveY = axis(input.moveY);
+  const length = Math.hypot(moveX, moveY);
+  if (length > 1) {
+    moveX /= length;
+    moveY /= length;
+  }
+  return {
+    moveX, moveY,
+    yaw: Number.isFinite(input.yaw) ? input.yaw : 0,
+    sprint: input.sprint === true,
+    walk: input.walk === true,
+    jump: input.jump === true,
+  };
+}

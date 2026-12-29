@@ -1,0 +1,142 @@
+import type { InputFrame } from '@calder/shared';
+import type { Settings } from '../core/settings.ts';
+
+const STICK_RADIUS = 56;
+const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyC']);
+
+/** Collects keyboard, mouse and touch into one input frame. Nothing here touches game state. */
+export class Controls {
+  /** Called with a camera turn in radians. */
+  onLook: (dx: number, dy: number) => void = () => undefined;
+  enabled = false;
+  private readonly keys = new Set<string>();
+  private walkToggle = false;
+  /** Holds a tap until the next tick reads it, so a press between ticks is never lost. */
+  private jumpTapped = false;
+  private jumpTouch = false;
+  private stick = { id: -1, x0: 0, y0: 0, x: 0, y: 0 };
+  private look = { id: -1, x: 0, y: 0 };
+
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly touchUi: { stick: HTMLElement; knob: HTMLElement; jump: HTMLElement }, private readonly settings: Settings) {
+    addEventListener('keydown', (e) => {
+      if (!this.enabled || e.ctrlKey || e.metaKey || !GAME_KEYS.has(e.code)) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      this.keys.add(e.code);
+      if (e.code === 'Space') this.jumpTapped = true;
+      if (e.code === 'KeyC') this.walkToggle = !this.walkToggle;
+    });
+    addEventListener('keyup', (e) => this.keys.delete(e.code));
+    addEventListener('blur', () => this.release());
+    this.mouse();
+    this.touch();
+  }
+
+  /** Drops everything held, so keys do not stick after a pause or a lost focus. */
+  release(): void {
+    this.keys.clear();
+    this.jumpTapped = this.jumpTouch = false;
+    this.look.id = -1;
+    this.endStick();
+  }
+
+  read(yaw: number): InputFrame {
+    const on = (...codes: string[]): number => (codes.some((c) => this.keys.has(c)) ? 1 : 0);
+    const push = Math.hypot(this.stick.x, this.stick.y);
+    const frame: InputFrame = {
+      moveX: on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft') + this.stick.x,
+      moveY: on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown') + this.stick.y,
+      yaw,
+      // Pushing the stick to its edge sprints.
+      sprint: on('ShiftLeft', 'ShiftRight') === 1 || push > 0.97,
+      walk: this.walkToggle,
+      jump: this.jumpTapped || this.jumpTouch || this.keys.has('Space'),
+    };
+    this.jumpTapped = false;
+    return frame;
+  }
+
+  private turn(dx: number, dy: number, scale: number): void {
+    const s = scale * this.settings.sensitivity;
+    this.onLook(dx * s, dy * s * (this.settings.invertY ? -1 : 1));
+  }
+
+  private mouse(): void {
+    let dragging = false;
+    this.canvas.addEventListener('mousedown', () => {
+      if (!this.enabled) return;
+      dragging = true;
+      this.lockPointer();
+    });
+    addEventListener('mouseup', () => (dragging = false));
+    addEventListener('mousemove', (e) => {
+      // Dragging still works where pointer lock is refused.
+      if (this.enabled && (document.pointerLockElement === this.canvas || dragging)) this.turn(e.movementX, e.movementY, 0.0022);
+    });
+  }
+
+  lockPointer(): void {
+    if (document.pointerLockElement === this.canvas || !this.canvas.requestPointerLock) return;
+    // Safari returns nothing here; other browsers return a promise that may reject.
+    void Promise.resolve(this.canvas.requestPointerLock()).catch(() => undefined);
+  }
+
+  private touch(): void {
+    this.canvas.addEventListener('touchstart', (e) => {
+      if (!this.enabled) return;
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (t.clientX < innerWidth * 0.45 && this.stick.id === -1) {
+          this.stick = { id: t.identifier, x0: t.clientX, y0: t.clientY, x: 0, y: 0 };
+          this.touchUi.stick.style.transform = `translate(${t.clientX}px, ${t.clientY}px)`;
+          this.touchUi.stick.classList.add('active');
+        } else if (this.look.id === -1) {
+          this.look = { id: t.identifier, x: t.clientX, y: t.clientY };
+        }
+      }
+    }, { passive: false });
+    this.canvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (t.identifier === this.stick.id) this.moveStick(t.clientX, t.clientY);
+        else if (t.identifier === this.look.id) {
+          this.turn(t.clientX - this.look.x, t.clientY - this.look.y, 0.005);
+          this.look.x = t.clientX;
+          this.look.y = t.clientY;
+        }
+      }
+    }, { passive: false });
+    const end = (e: TouchEvent): void => {
+      for (const t of e.changedTouches) {
+        if (t.identifier === this.stick.id) this.endStick();
+        if (t.identifier === this.look.id) this.look.id = -1;
+      }
+    };
+    this.canvas.addEventListener('touchend', end);
+    this.canvas.addEventListener('touchcancel', end);
+    this.touchUi.jump.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      if (this.enabled) this.jumpTapped = this.jumpTouch = true;
+    }, { passive: false });
+    for (const type of ['touchend', 'touchcancel'] as const) this.touchUi.jump.addEventListener(type, () => (this.jumpTouch = false));
+  }
+
+  private moveStick(x: number, y: number): void {
+    let dx = (x - this.stick.x0) / STICK_RADIUS;
+    let dy = (y - this.stick.y0) / STICK_RADIUS;
+    const length = Math.hypot(dx, dy);
+    if (length > 1) {
+      dx /= length;
+      dy /= length;
+    }
+    this.stick.x = dx;
+    this.stick.y = -dy;
+    this.touchUi.knob.style.transform = `translate(${dx * STICK_RADIUS}px, ${dy * STICK_RADIUS}px)`;
+  }
+
+  private endStick(): void {
+    this.stick = { id: -1, x0: 0, y0: 0, x: 0, y: 0 };
+    this.touchUi.stick.classList.remove('active');
+    this.touchUi.knob.style.transform = '';
+  }
+}

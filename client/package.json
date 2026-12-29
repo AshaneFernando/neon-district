@@ -1,0 +1,18 @@
+{
+  "name": "@calder/client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@calder/shared": "0.1.0",
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "n8ao": "2.1.2",
+    "postprocessing": "6.39.6",
+    "three": "0.187.0"
+  }
+}

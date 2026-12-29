@@ -1,0 +1,10 @@
+{
+  "sources": [
+    { "id": "ual1", "title": "Universal Animation Library (Standard)", "author": "Quaternius", "license": "CC0-1.0", "page": "https://opengameart.org/content/universal-animation-library", "url": "https://opengameart.org/sites/default/files/universal_animation_librarystandard.zip", "zipEntry": "AnimationLibrary_Godot_Standard.glb", "raw": "ual1.glb", "output": "models/courier.glb", "changes": "Clips trimmed to the ones used, original courier outfit added as vertex colours, meshopt compressed" },
+    { "id": "sky", "title": "Kloofendal 48d Partly Cloudy (Pure Sky)", "author": "Greg Zaal, Poly Haven", "license": "CC0-1.0", "page": "https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky", "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloofendal_48d_partly_cloudy_puresky_1k.hdr", "raw": "kloofendal_48d_partly_cloudy_puresky.hdr", "output": "sky/day.hdr", "changes": "None" },
+    { "id": "walking", "title": "Footsteps (3D Platformer starter kit)", "author": "Kenney", "license": "CC0-1.0", "page": "https://github.com/KenneyNL/Starter-Kit-3D-Platformer", "url": "https://raw.githubusercontent.com/KenneyNL/Starter-Kit-3D-Platformer/main/sounds/walking.ogg", "raw": "walking.ogg", "output": "audio/walking.wav", "changes": "Converted to mono WAV for Safari" },
+    { "id": "jump", "title": "Jump (3D Platformer starter kit)", "author": "Kenney", "license": "CC0-1.0", "page": "https://github.com/KenneyNL/Starter-Kit-3D-Platformer", "url": "https://raw.githubusercontent.com/KenneyNL/Starter-Kit-3D-Platformer/main/sounds/jump.ogg", "raw": "jump.ogg", "output": "audio/jump.wav", "changes": "Converted to mono WAV for Safari" },
+    { "id": "land", "title": "Land (3D Platformer starter kit)", "author": "Kenney", "license": "CC0-1.0", "page": "https://github.com/KenneyNL/Starter-Kit-3D-Platformer", "url": "https://raw.githubusercontent.com/KenneyNL/Starter-Kit-3D-Platformer/main/sounds/land.ogg", "raw": "land.ogg", "output": "audio/land.wav", "changes": "Converted to mono WAV for Safari" }
+  ],
+  "textures": ["asphalt_02", "concrete_floor_worn_001", "brick_wall_10", "corrugated_iron_02", "container_side"]
+}
