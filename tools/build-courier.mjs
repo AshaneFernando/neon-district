@@ -5,7 +5,7 @@ import { dedup, meshopt, prune, resample } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 
 // Clips for later milestones are added here when they are needed.
-const CLIPS = ['Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Jump_Start', 'Jump_Loop', 'Jump_Land'];
+const CLIPS = ['Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Jump_Start', 'Jump_Loop', 'Jump_Land', 'Driving_Loop'];
 
 const srgb = (hex) => [16, 8, 0].map((s) => {
   const c = ((hex >> s) & 255) / 255;

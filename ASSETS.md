@@ -11,16 +11,24 @@ Every third-party asset is [CC0 1.0](https://creativecommons.org/publicdomain/ze
 | `audio/walking.wav` | [Footsteps (3D Platformer starter kit)](https://github.com/KenneyNL/Starter-Kit-3D-Platformer) | Kenney | CC0-1.0 | Converted to mono WAV for Safari |
 | `audio/jump.wav` | [Jump (3D Platformer starter kit)](https://github.com/KenneyNL/Starter-Kit-3D-Platformer) | Kenney | CC0-1.0 | Converted to mono WAV for Safari |
 | `audio/land.wav` | [Land (3D Platformer starter kit)](https://github.com/KenneyNL/Starter-Kit-3D-Platformer) | Kenney | CC0-1.0 | Converted to mono WAV for Safari |
+| `sky/dusk.hdr` | [Qwantani Dusk 2 (Pure Sky)](https://polyhaven.com/a/qwantani_dusk_2_puresky) | Greg Zaal, Jarod Guest, Poly Haven | CC0-1.0 | None |
+| `sky/night.hdr` | [Qwantani Night (Pure Sky)](https://polyhaven.com/a/qwantani_night_puresky) | Greg Zaal, Jarod Guest, Poly Haven | CC0-1.0 | None |
+| `audio/engine.wav` | [Engine (Racing starter kit)](https://github.com/KenneyNL/Starter-Kit-Racing) | Kenney | CC0-1.0 | Converted to mono WAV for Safari |
+| `audio/skid.wav` | [Skid (Racing starter kit)](https://github.com/KenneyNL/Starter-Kit-Racing) | Landeplage | CC0-1.0 | Converted to mono WAV for Safari |
+| `audio/impact.wav` | [Impact (Racing starter kit)](https://github.com/KenneyNL/Starter-Kit-Racing) | Kenney | CC0-1.0 | Converted to mono WAV for Safari |
 | `textures/asphalt_02_*.ktx2` | [Asphalt 02](https://polyhaven.com/a/asphalt_02) | Rob Tuytel, Poly Haven | CC0-1.0 | Converted to KTX2 |
 | `textures/concrete_floor_worn_001_*.ktx2` | [Concrete Floor Worn 001](https://polyhaven.com/a/concrete_floor_worn_001) | Dimitrios Savva, Rico Cilliers, Poly Haven | CC0-1.0 | Converted to KTX2 |
 | `textures/brick_wall_10_*.ktx2` | [Brick Wall 10](https://polyhaven.com/a/brick_wall_10) | Dimitrios Savva, Poly Haven | CC0-1.0 | Converted to KTX2 |
 | `textures/corrugated_iron_02_*.ktx2` | [Corrugated Iron 02](https://polyhaven.com/a/corrugated_iron_02) | Jenelle van Heerden, Sergej Majboroda, Poly Haven | CC0-1.0 | Converted to KTX2 |
 | `textures/container_side_*.ktx2` | [Container Side](https://polyhaven.com/a/container_side) | Dimitrios Savva, Poly Haven | CC0-1.0 | Converted to KTX2 |
+| `textures/leafy_grass_*.ktx2` | [Leafy Grass](https://polyhaven.com/a/leafy_grass) | Charlotte Baglioni, Poly Haven | CC0-1.0 | Converted to KTX2 |
 
 ## Original work
 
 | Item | Where |
 |---|---|
 | Courier outfit colours and shoulder bag | `tools/build-courier.mjs`, `client/src/player/avatar.ts` |
-| Test yard layout and props | `client/src/scene/testYard.ts` |
+| Building fronts and window lights | `tools/build-facades.mjs` |
+| City layout, buildings and street props | `shared/src/city.ts`, `client/src/city` |
+| Hatchback, coupe and van models | `client/src/vehicles/model.ts` |
 | App icons | `tools/build-icons.mjs` |

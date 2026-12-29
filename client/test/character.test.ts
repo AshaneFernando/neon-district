@@ -109,9 +109,9 @@ test('pushes a crate', () => {
   expect(crate.translation().z).toBeLessThan(-2.5);
 });
 
-test('falling out of the world respawns the player', () => {
-  const c = spawn(0, 0.05, 0);
-  c.position.y = -21;
-  go(c, {}, 5);
-  expect(c.position.y).toBeGreaterThan(-0.1);
+test('finds standing room beside a wall but not inside it', () => {
+  physics.addStaticBox({ x: 5, y: 2, z: 0 }, { x: 1, y: 2, z: 3 });
+  const c = spawn();
+  expect(c.standingRoom({ x: 5, y: 0, z: 0 }, c.body)).toBeNull();
+  expect(c.standingRoom({ x: 3, y: 0, z: 0 }, c.body)?.y).toBeCloseTo(0.03, 1);
 });

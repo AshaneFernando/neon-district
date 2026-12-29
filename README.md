@@ -2,7 +2,7 @@
 
 An open-world driving and courier game for desktop and mobile browsers, set in the fictional district of Port Calder. See [PLAN.md](PLAN.md) for the design and milestones, and [ASSETS.md](ASSETS.md) for asset licences.
 
-**Status:** M1, a test yard with the character controller, camera and rendering.
+**Status:** M2, the city district with day and night, and three vehicles to drive.
 
 **Play it:** https://ashanefernando.github.io/neon-district/ (rebuilt on every push to `main`)
 
@@ -36,6 +36,9 @@ npm run dev:phone    # also prints an address for phones on the same Wi-Fi
 | Sprint | Shift | Push the stick to its edge |
 | Walk | C (toggle) | Push the stick gently |
 | Jump | Space | Jump button |
+| Enter or leave a car | F | Drive / Exit button |
+| Accelerate, brake, steer | WASD or arrows | Left thumb |
+| Handbrake | Space | Brake button |
 | Menu | Esc | Menu button |
 
 Add `?debug` to the address to expose the running game as `window.calder` in the console.

@@ -6,8 +6,8 @@ import type { LocomotionState } from '@calder/shared';
 
 /** Ground speed in m/s at which each clip's feet do not slide. */
 const CLIP_SPEED = { Walk_Loop: 1.35, Jog_Fwd_Loop: 4.2, Sprint_Loop: 6.8 } as const;
-type Clip = 'Idle_Loop' | keyof typeof CLIP_SPEED | 'Jump_Start' | 'Jump_Loop' | 'Jump_Land';
-const CLIPS: Clip[] = ['Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Jump_Start', 'Jump_Loop', 'Jump_Land'];
+type Clip = 'Idle_Loop' | 'Driving_Loop' | keyof typeof CLIP_SPEED | 'Jump_Start' | 'Jump_Loop' | 'Jump_Land';
+const CLIPS: Clip[] = ['Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Jump_Start', 'Jump_Loop', 'Jump_Land', 'Driving_Loop'];
 
 export const loadCourier = (): Promise<GLTF> => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(assetUrl('models/courier.glb'));
 
@@ -15,6 +15,7 @@ export const loadCourier = (): Promise<GLTF> => new GLTFLoader().setMeshoptDecod
 export class Avatar {
   readonly root = new Group();
   private readonly mixer: AnimationMixer;
+  private readonly bag = new Group();
   private readonly actions = new Map<Clip, AnimationAction>();
   private current: Clip = 'Idle_Loop';
   private airborne = 0;
@@ -43,11 +44,19 @@ export class Avatar {
     this.actions.get('Idle_Loop')!.play();
   }
 
+  /** Seated pose. Call instead of update() while in a vehicle. */
+  drive(dt: number): void {
+    this.play('Driving_Loop');
+    this.bag.visible = false;
+    this.mixer.update(dt);
+  }
+
   get clip(): string {
     return this.current;
   }
 
   update(state: LocomotionState, jumped: boolean, dt: number): void {
+    this.bag.visible = true;
     const speed = Math.hypot(state.vx, state.vz);
     this.landing = Math.max(0, this.landing - dt);
     if (state.grounded) {
@@ -94,7 +103,7 @@ export class Avatar {
       if (/^DEF-spine\.?003$/.test(o.name)) spine = o;
     });
     if (!spine) throw new Error('Courier model is missing its upper spine bone');
-    const bag = new Group();
+    const { bag } = this;
     const canvas = new MeshStandardMaterial({ color: 0x3f6b5c, roughness: 0.9 });
     const trim = new MeshStandardMaterial({ color: 0xf3e3b0, roughness: 0.7 });
     const body = new Mesh(new BoxGeometry(0.32, 0.36, 0.14), canvas);

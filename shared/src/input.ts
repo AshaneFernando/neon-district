@@ -8,11 +8,14 @@ export interface InputFrame {
   yaw: number;
   sprint: boolean;
   walk: boolean;
+  /** Jump on foot, handbrake when driving. */
   jump: boolean;
+  /** Enter or leave a vehicle. */
+  use: boolean;
 }
 
 export const emptyInput = (): InputFrame => ({
-  moveX: 0, moveY: 0, yaw: 0, sprint: false, walk: false, jump: false,
+  moveX: 0, moveY: 0, yaw: 0, sprint: false, walk: false, jump: false, use: false,
 });
 
 const axis = (v: number): number => (Number.isFinite(v) ? Math.min(1, Math.max(-1, v)) : 0);
@@ -32,5 +35,6 @@ export function sanitizeInput(input: InputFrame): InputFrame {
     sprint: input.sprint === true,
     walk: input.walk === true,
     jump: input.jump === true,
+    use: input.use === true,
   };
 }

@@ -2,7 +2,7 @@ import type { InputFrame } from '@calder/shared';
 import type { Settings } from '../core/settings.ts';
 
 const STICK_RADIUS = 56;
-const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyC']);
+const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyC', 'KeyF']);
 
 /** Collects keyboard, mouse and touch into one input frame. Nothing here touches game state. */
 export class Controls {
@@ -14,16 +14,18 @@ export class Controls {
   /** Holds a tap until the next tick reads it, so a press between ticks is never lost. */
   private jumpTapped = false;
   private jumpTouch = false;
+  private useTapped = false;
   private stick = { id: -1, x0: 0, y0: 0, x: 0, y: 0 };
   private look = { id: -1, x: 0, y: 0 };
 
-  constructor(private readonly canvas: HTMLCanvasElement, private readonly touchUi: { stick: HTMLElement; knob: HTMLElement; jump: HTMLElement }, private readonly settings: Settings) {
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly touchUi: { stick: HTMLElement; knob: HTMLElement; jump: HTMLElement; use: HTMLElement }, private readonly settings: Settings) {
     addEventListener('keydown', (e) => {
       if (!this.enabled || e.ctrlKey || e.metaKey || !GAME_KEYS.has(e.code)) return;
       e.preventDefault();
       if (e.repeat) return;
       this.keys.add(e.code);
       if (e.code === 'Space') this.jumpTapped = true;
+      if (e.code === 'KeyF') this.useTapped = true;
       if (e.code === 'KeyC') this.walkToggle = !this.walkToggle;
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -35,7 +37,7 @@ export class Controls {
   /** Drops everything held, so keys do not stick after a pause or a lost focus. */
   release(): void {
     this.keys.clear();
-    this.jumpTapped = this.jumpTouch = false;
+    this.jumpTapped = this.jumpTouch = this.useTapped = false;
     this.look.id = -1;
     this.endStick();
   }
@@ -51,8 +53,9 @@ export class Controls {
       sprint: on('ShiftLeft', 'ShiftRight') === 1 || push > 0.97,
       walk: this.walkToggle,
       jump: this.jumpTapped || this.jumpTouch || this.keys.has('Space'),
+      use: this.useTapped,
     };
-    this.jumpTapped = false;
+    this.jumpTapped = this.useTapped = false;
     return frame;
   }
 
@@ -117,6 +120,10 @@ export class Controls {
     this.touchUi.jump.addEventListener('touchstart', (e) => {
       e.preventDefault();
       if (this.enabled) this.jumpTapped = this.jumpTouch = true;
+    }, { passive: false });
+    this.touchUi.use.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      if (this.enabled) this.useTapped = true;
     }, { passive: false });
     for (const type of ['touchend', 'touchcancel'] as const) this.touchUi.jump.addEventListener(type, () => (this.jumpTouch = false));
   }

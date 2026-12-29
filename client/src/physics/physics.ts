@@ -27,6 +27,17 @@ export class Physics {
       .setTranslation(center.x, center.y, center.z).setRotation(rotation).setFriction(0.9));
   }
 
+  /** A solid from any set of corner points, for ramps and roofs. */
+  addStaticHull(points: Float32Array): void {
+    const hull = RAPIER.ColliderDesc.convexHull(points);
+    if (!hull) throw new Error('Collision shape has no volume');
+    this.world.createCollider(hull.setFriction(0.9));
+  }
+
+  addStaticPost(x: number, y: number, z: number, height: number, radius: number): void {
+    this.world.createCollider(RAPIER.ColliderDesc.cylinder(height / 2, radius).setTranslation(x, y + height / 2, z));
+  }
+
   addDynamicBox(center: Vec3, half: Vec3, density: number): RAPIER.RigidBody {
     const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(center.x, center.y, center.z).setLinearDamping(0.2).setAngularDamping(0.4));
     this.world.createCollider(RAPIER.ColliderDesc.cuboid(half.x, half.y, half.z).setDensity(density).setFriction(0.7), body);
@@ -57,7 +68,7 @@ export class CharacterBody {
   private readonly collider: RAPIER.Collider;
   private readonly controller: RAPIER.KinematicCharacterController;
 
-  constructor(private readonly physics: Physics, private readonly spawn: Vec3, private readonly spawnFacing: number) {
+  constructor(private readonly physics: Physics, spawn: Vec3, spawnFacing: number) {
     this.state = createLocomotion(spawnFacing);
     this.position = { ...spawn };
     this.previous = { ...spawn };
@@ -90,7 +101,6 @@ export class CharacterBody {
     this.position.x += moved.x;
     this.position.y += moved.y;
     this.position.z += moved.z;
-    if (this.position.y < -20) this.respawn();
     this.body.setNextKinematicTranslation({ x: this.position.x, y: this.position.y + FOOT + SKIN, z: this.position.z });
   }
 
@@ -105,10 +115,27 @@ export class CharacterBody {
     return this.physics.sweep(from, { x: 0, y: -1, z: 0 }, reach, PROBE_RADIUS, this.body) < reach;
   }
 
-  respawn(): void {
-    Object.assign(this.position, this.spawn);
-    Object.assign(this.previous, this.spawn);
-    Object.assign(this.state, createLocomotion(this.spawnFacing));
-    this.body.setTranslation({ x: this.spawn.x, y: this.spawn.y + FOOT + SKIN, z: this.spawn.z }, true);
+  /** Moves the feet to a point and stops all motion. */
+  teleport(to: Vec3, facing: number): void {
+    Object.assign(this.position, { x: to.x, y: to.y, z: to.z });
+    Object.assign(this.previous, this.position);
+    Object.assign(this.state, createLocomotion(facing));
+    this.body.setTranslation({ x: to.x, y: to.y + FOOT + SKIN, z: to.z }, true);
+  }
+
+  /** Off while sitting in a vehicle, so the two do not collide. */
+  setSolid(on: boolean): void {
+    this.collider.setEnabled(on);
+  }
+
+  /** Finds standing room at a point, up to a metre above or below it. Returns the feet position, or null. */
+  standingRoom(at: Vec3, ignore: RAPIER.RigidBody): Vec3 | null {
+    const from = { x: at.x, y: at.y + 1.6, z: at.z };
+    const drop = this.physics.sweep(from, { x: 0, y: -1, z: 0 }, 3, 0.2, ignore);
+    if (drop >= 3) return null;
+    const feet = { x: at.x, y: from.y - drop - 0.2 + 0.03, z: at.z };
+    const shape = new RAPIER.Capsule(CAPSULE.halfHeight, CAPSULE.radius);
+    const blocked = this.physics.world.intersectionWithShape({ x: at.x, y: feet.y + FOOT + SKIN, z: at.z }, { x: 0, y: 0, z: 0, w: 1 }, shape, undefined, undefined, this.collider);
+    return blocked ? null : feet;
   }
 }

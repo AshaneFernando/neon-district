@@ -4,15 +4,18 @@ import type { Settings } from '../core/settings.ts';
 
 const HTML = `
 <div class="stats" hidden></div>
-<div class="help" hidden>WASD move &nbsp; Mouse look &nbsp; Space jump &nbsp; Shift sprint &nbsp; C walk &nbsp; Esc menu</div>
+<div class="help" hidden>WASD move &nbsp; Mouse look &nbsp; Space jump &nbsp; Shift sprint &nbsp; F enter or leave a car &nbsp; Esc menu</div>
+<div class="prompt" role="status" hidden></div>
+<div class="speed" hidden><b></b> km/h</div>
 <div class="play" hidden>
   <button class="menu touch-only">Menu</button>
   <div class="stick touch-only"><i></i></div>
+  <button class="use touch-only" hidden>Drive</button>
   <button class="jump touch-only">Jump</button>
 </div>
 <div class="screen boot">
   <h1>Calder Run</h1>
-  <p class="message" role="status">Loading the yard</p>
+  <p class="message" role="status">Loading Port Calder</p>
   <div class="bar"><i></i></div>
   <button class="primary start" hidden>Play</button>
 </div>
@@ -21,6 +24,7 @@ const HTML = `
     <h2>Paused</h2>
     <label class="row">Graphics quality
       <select name="quality"><option value="auto">Automatic</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+    <label class="row"><span>Time of day <output class="clock"></output></span> <input type="range" class="time" min="0" max="23.75" step="0.25"></label>
     <label class="row">Look sensitivity <input type="range" name="sensitivity" min="0.2" max="3" step="0.1"></label>
     <label class="row">Volume <input type="range" name="volume" min="0" max="1" step="0.05"></label>
     <label class="row">Invert vertical look <input type="checkbox" name="invertY"></label>
@@ -35,15 +39,21 @@ export class Ui {
   onResume: () => void = () => undefined;
   onPause: () => void = () => undefined;
   onRespawn: () => void = () => undefined;
+  onTime: (hours: number) => void = () => undefined;
   onSettings: (changed: keyof Settings) => void = () => undefined;
-  readonly touch: { stick: HTMLElement; knob: HTMLElement; jump: HTMLElement };
+  readonly touch: { stick: HTMLElement; knob: HTMLElement; jump: HTMLElement; use: HTMLElement };
   private readonly root: HTMLElement;
 
   constructor(private readonly settings: Settings) {
     this.root = document.getElementById('ui')!;
     this.root.innerHTML = HTML;
     document.body.classList.toggle('touch', platform.isTouch());
-    this.touch = { stick: this.get('.stick'), knob: this.get('.stick i'), jump: this.get('.jump') };
+    this.touch = { stick: this.get('.stick'), knob: this.get('.stick i'), jump: this.get('.jump'), use: this.get('.use') };
+    const time = this.get('.time') as HTMLInputElement;
+    time.addEventListener('input', () => {
+      this.showTime(Number(time.value));
+      this.onTime(Number(time.value));
+    });
     this.get('.start').addEventListener('click', () => this.onStart());
     this.get('.resume').addEventListener('click', () => this.onResume());
     this.get('.menu').addEventListener('click', () => this.onPause());
@@ -61,7 +71,7 @@ export class Ui {
   ready(): void {
     this.get('.message').textContent = platform.isTouch()
       ? 'Left thumb moves, right thumb looks. Push the stick to its edge to sprint.'
-      : 'Test yard: slopes, stairs, ledges and loose crates.';
+      : 'Port Calder is yours to explore. Three cars are parked beside you.';
     this.get('.bar').hidden = true;
     const start = this.get('.start');
     start.hidden = false;
@@ -78,6 +88,7 @@ export class Ui {
     this.get('.boot').hidden = screen !== 'boot';
     this.get('.pause').hidden = screen !== 'pause';
     this.get('.play').hidden = screen !== 'play';
+    if (screen !== 'play') this.get('.prompt').hidden = true;
     this.get('.stats').hidden = screen === 'boot' || !this.settings.showStats;
     if (screen === 'pause') this.get('.resume').focus();
     if (screen === 'play') (document.activeElement as HTMLElement | null)?.blur();
@@ -87,6 +98,29 @@ export class Ui {
     const help = this.get('.help');
     help.hidden = false;
     setTimeout(() => help.classList.add('gone'), 9000);
+  }
+
+  showTime(hours: number): void {
+    const minutes = Math.floor(hours * 60);
+    this.get('.clock').textContent = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+    (this.get('.time') as HTMLInputElement).value = String(hours);
+  }
+
+  /** @param near Name of a car in reach. @param kmh Speed, or null on foot. */
+  hud(near: string | null, kmh: number | null): void {
+    const driving = kmh !== null;
+    this.set('.prompt', near && !driving ? `F  Drive the ${near}` : '');
+    this.get('.speed').hidden = !driving;
+    if (driving) this.set('.speed b', String(Math.round(kmh)));
+    this.set('.use', driving ? 'Exit' : near ? 'Drive' : '');
+    this.set('.jump', driving ? 'Brake' : 'Jump');
+  }
+
+  /** Changes text only when needed, so the page is not laid out again every frame. */
+  private set(selector: string, text: string): void {
+    const el = this.get(selector);
+    if (el.textContent !== text) el.textContent = text;
+    if (selector !== '.speed b') el.hidden = text === '';
   }
 
   stats(text: string): void {

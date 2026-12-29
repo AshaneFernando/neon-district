@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { chromium } from '@playwright/test';
 import { buildCourier } from './build-courier.mjs';
+import { buildFacades } from './build-facades.mjs';
 
 const run = promisify(execFile);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -48,7 +49,10 @@ const encoder = join(root, 'tools/encode-texture.mjs');
 const fresh = (from, to) => existsSync(to) && statSync(to).mtimeMs > Math.max(statSync(from).mtimeMs, statSync(encoder).mtimeMs);
 
 async function textures() {
+  const drawn = join(root, '.cache/facades');
+  const facades = (await buildFacades(drawn)).map(([name, k]) => [join(drawn, `${name}_${k}.png`), join(out, 'textures', `${name}_${k}.ktx2`), k]);
   const jobs = config.textures.flatMap((t) => MAPS.map(([, k]) => [join(raw, `${t}_${k}.jpg`), join(out, 'textures', `${t}_${k}.ktx2`), k]))
+    .concat(facades)
     .filter(([from, to]) => process.argv.includes('--force') || !fresh(from, to));
   const worker = async () => {
     for (let job; (job = jobs.shift()); ) await run(process.execPath, [encoder, ...job]);
@@ -112,7 +116,9 @@ ${rows.join('\n')}
 | Item | Where |
 |---|---|
 | Courier outfit colours and shoulder bag | \`tools/build-courier.mjs\`, \`client/src/player/avatar.ts\` |
-| Test yard layout and props | \`client/src/scene/testYard.ts\` |
+| Building fronts and window lights | \`tools/build-facades.mjs\` |
+| City layout, buildings and street props | \`shared/src/city.ts\`, \`client/src/city\` |
+| Hatchback, coupe and van models | \`client/src/vehicles/model.ts\` |
 | App icons | \`tools/build-icons.mjs\` |
 `);
 }
@@ -122,7 +128,7 @@ await Promise.all([
   textures(),
   audio(),
   buildCourier(join(raw, 'ual1.glb'), join(out, 'models/courier.glb')),
-  copyFile(join(raw, 'kloofendal_48d_partly_cloudy_puresky.hdr'), join(out, 'sky/day.hdr')),
+  ...config.sources.filter((s) => s.raw.endsWith('.hdr')).map((s) => copyFile(join(raw, s.raw), join(out, s.output))),
   manifest(),
 ]);
 console.log('Courier model:', ((await stat(join(out, 'models/courier.glb'))).size / 1e6).toFixed(2), 'MB');

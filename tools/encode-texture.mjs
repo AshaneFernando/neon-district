@@ -9,7 +9,7 @@ const imageDecoder = async (buffer) => {
   return { data: new Uint8Array(data), width: info.width, height: info.height };
 };
 const normal = kind === 'nor';
-const color = kind === 'diff';
+const color = kind === 'diff' || kind === 'glow';
 // Normal maps need the higher quality format; colour and packed maps do not.
 const out = await encodeToKTX2(new Uint8Array(await readFile(input)), {
   isUASTC: normal,

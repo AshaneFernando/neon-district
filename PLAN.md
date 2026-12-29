@@ -1,6 +1,6 @@
 # Calder Run: build plan
 
-Status: **M1 built, awaiting playtest** (browser-only scope approved 2026-12-29).
+Status: **M2 built, awaiting playtest** (browser-only scope approved 2026-12-29).
 Date: 2026-12-29
 
 *Calder Run* is a working title for an open-world action-driving game set in **Port Calder**, a fictional harbour district. You play a courier who takes timed deliveries and street races for cash. A quick web search found no existing game with either name. That is not a trademark clearance, so do one before launch.
@@ -76,10 +76,11 @@ Exact versions are pinned in the lockfile.
 ### 3.4 City
 
 - 1,024 m x 1,024 m, split into 8 x 8 chunks of 128 m.
-- An authored layout file defines roads, zones and landmarks. A build-time generator places modular buildings and props from a fixed seed, so every player gets an identical city.
+- An authored road plan defines streets, zones and landmarks. Buildings and props are placed in code from a fixed seed, so every player gets an identical city and the layout adds nothing to the download.
+- Buildings and vehicles are original models. The CC0 car and building kits are toy-shaped and clash with the realistic surface textures.
 - The same file produces the traffic lane graph, pedestrian paths, minimap, spawns, safe zones and pickups.
 - Four areas: container docks, market streets, mid-rise centre, hillside housing.
-- Chunks stream by distance. Static colliders load before visuals, so nobody falls through a late chunk. The host loads colliders around every player.
+- Chunk visuals stream by distance, at most one per frame. Every solid exists from the start, so nobody can fall through a late chunk, including players far from the host.
 
 ### 3.5 Look
 
@@ -165,7 +166,7 @@ The host sends a compact recovery state to all peers every 2 seconds: scores, ca
 
 ## 5. Gameplay
 
-**Vehicles:** compact hatchback, sports coupe, delivery van. Rapier's ray-cast vehicle controller, plus arcade grip, drift, handbrake and air control. Damage reduces performance, then disables the vehicle.
+**Vehicles:** compact hatchback, sports coupe, delivery van. Custom ray-cast suspension on Rapier rigid bodies, with arcade grip, drift, handbrake and air control. Damage reduces performance, then disables the vehicle.
 
 **AI:** traffic follows the lane graph with junction rules, braking and stuck recovery. Pedestrians walk paths, avoid cars and flee danger. Armed rival couriers provide combat against AI. The host simulates AI only near players, about 24 vehicles and 40 pedestrians at most, scaled down when a phone hosts.
 
