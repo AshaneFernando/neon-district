@@ -1,6 +1,7 @@
 import { AnimationMixer, BoxGeometry, Group, LoopOnce, LoopRepeat, Mesh, MeshStandardMaterial, type AnimationAction, type Object3D } from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { assetUrl } from '../core/platform.ts';
 import type { LocomotionState } from '@calder/shared';
 
 /** Ground speed in m/s at which each clip's feet do not slide. */
@@ -8,7 +9,7 @@ const CLIP_SPEED = { Walk_Loop: 1.35, Jog_Fwd_Loop: 4.2, Sprint_Loop: 6.8 } as c
 type Clip = 'Idle_Loop' | keyof typeof CLIP_SPEED | 'Jump_Start' | 'Jump_Loop' | 'Jump_Land';
 const CLIPS: Clip[] = ['Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Jump_Start', 'Jump_Loop', 'Jump_Land'];
 
-export const loadCourier = (): Promise<GLTF> => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/assets/models/courier.glb');
+export const loadCourier = (): Promise<GLTF> => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(assetUrl('models/courier.glb'));
 
 /** The visible courier. It reads simulation state and never changes it. */
 export class Avatar {

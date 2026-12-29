@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { FixedClock } from '@calder/shared';
 import { GameAudio } from './audio/audio.ts';
-import { platform } from './core/platform.ts';
+import { assetUrl, platform } from './core/platform.ts';
 import { AdaptiveQuality, pickPreset, PRESETS, readDeviceHints, type PresetName } from './core/quality.ts';
 import { saveSettings, type Settings } from './core/settings.ts';
 import { Controls } from './input/controls.ts';
@@ -60,7 +60,7 @@ export class Game {
       return value;
     };
     const [physics, sky, surfaces, courier] = await Promise.all([
-      track(Physics.create()), track(loadSky('/assets/sky/day.hdr')), track(loadSurfaces(view.renderer)), track(loadCourier()),
+      track(Physics.create()), track(loadSky(assetUrl('sky/day.hdr'))), track(loadSurfaces(view.renderer)), track(loadCourier()),
     ]);
     view.setSky(sky);
     const yard = new TestYard(view.scene, physics, surfaces);

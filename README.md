@@ -4,6 +4,8 @@ An open-world driving and courier game for desktop and mobile browsers, set in t
 
 **Status:** M1, a test yard with the character controller, camera and rendering.
 
+**Play it:** https://ashanefernando.github.io/neon-district/ (rebuilt on every push to `main`)
+
 ## Run it
 
 Needs Node.js 22.12, 24, or 26 and later.

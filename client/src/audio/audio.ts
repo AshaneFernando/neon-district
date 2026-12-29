@@ -1,3 +1,5 @@
+import { assetUrl } from '../core/platform.ts';
+
 type Sound = 'walking' | 'jump' | 'land';
 
 /** Sound effects. Browsers only allow audio after a tap or key press, so nothing starts before unlock(). */
@@ -54,7 +56,7 @@ export class GameAudio {
 
   private async load(context: AudioContext): Promise<void> {
     await Promise.all((['walking', 'jump', 'land'] as const).map(async (name) => {
-      const res = await fetch(`/assets/audio/${name}.wav`);
+      const res = await fetch(assetUrl(`audio/${name}.wav`));
       if (!res.ok) throw new Error(`${name}: ${res.status}`);
       this.buffers.set(name, await context.decodeAudioData(await res.arrayBuffer()));
     }));

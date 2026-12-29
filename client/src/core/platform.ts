@@ -2,6 +2,9 @@
 
 const PREFIX = 'calder.';
 
+/** Address of a file in public/assets, wherever the game is hosted. */
+export const assetUrl = (path: string): string => `${import.meta.env.BASE_URL}assets/${path}`;
+
 export const platform = {
   isTouch: (): boolean => matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0,
 

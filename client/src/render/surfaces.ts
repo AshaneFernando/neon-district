@@ -1,5 +1,6 @@
 import { FrontSide, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, Vector2, type CompressedTexture, type WebGLRenderer } from 'three';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { assetUrl } from '../core/platform.ts';
 
 /** Metres covered by one repeat of each texture. */
 const SURFACES = {
@@ -17,7 +18,7 @@ export const surfaceSize = (name: SurfaceName): number => SURFACES[name].size;
 export async function loadSurfaces(renderer: WebGLRenderer): Promise<Surfaces> {
   const loader = new KTX2Loader().detectSupport(renderer);
   const load = async (file: string, map: string): Promise<CompressedTexture> => {
-    const t = await loader.loadAsync(`/assets/textures/${file}_${map}.ktx2`);
+    const t = await loader.loadAsync(assetUrl(`textures/${file}_${map}.ktx2`));
     t.wrapS = t.wrapT = RepeatWrapping;
     return t;
   };
