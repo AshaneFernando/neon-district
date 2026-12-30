@@ -1,4 +1,5 @@
-import { AnimationMixer, BoxGeometry, Group, LoopOnce, LoopRepeat, Mesh, MeshStandardMaterial, type AnimationAction, type Object3D } from 'three';
+import { AnimationMixer, BoxGeometry, Color, Group, LoopOnce, LoopRepeat, Mesh, MeshStandardMaterial, type AnimationAction, type Object3D, type SkinnedMesh } from 'three';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { assetUrl } from '../core/platform.ts';
@@ -21,17 +22,20 @@ export class Avatar {
   private airborne = 0;
   private landing = 0;
 
-  constructor(gltf: GLTF) {
-    this.root.add(gltf.scene);
-    gltf.scene.traverse((o) => {
+  /** @param tint Bag colour, which tells players apart. */
+  constructor(gltf: GLTF, tint = 0x3f6b5c) {
+    // Each courier needs their own skeleton, but shares the shapes and textures.
+    const model = clone(gltf.scene);
+    this.root.add(model);
+    model.traverse((o) => {
       if (!(o as Mesh).isMesh) return;
       o.castShadow = o.receiveShadow = true;
       // Skinned bounds are taken from the rest pose, which can cull a visible character.
       o.frustumCulled = false;
     });
-    this.addBag(gltf.scene);
+    this.addBag(model, tint);
 
-    this.mixer = new AnimationMixer(gltf.scene);
+    this.mixer = new AnimationMixer(model);
     for (const name of CLIPS) {
       const clip = gltf.animations.find((a) => a.name === name);
       if (!clip) throw new Error(`Courier model is missing the ${name} clip`);
@@ -49,6 +53,17 @@ export class Avatar {
     this.play('Driving_Loop');
     this.bag.visible = false;
     this.mixer.update(dt);
+  }
+
+  dispose(): void {
+    this.mixer.stopAllAction();
+    this.root.removeFromParent();
+    this.root.traverse((o) => { if ((o as { isSkinnedMesh?: boolean }).isSkinnedMesh) (o as SkinnedMesh).skeleton.dispose(); });
+    this.bag.traverse((o) => {
+      if (!(o as Mesh).isMesh) return;
+      (o as Mesh).geometry.dispose();
+      ((o as Mesh).material as MeshStandardMaterial).dispose();
+    });
   }
 
   get clip(): string {
@@ -96,7 +111,7 @@ export class Avatar {
   }
 
   /** Original prop: a courier bag worn across the back. */
-  private addBag(scene: Object3D): void {
+  private addBag(scene: Object3D, tint: number): void {
     let spine: Object3D | undefined;
     scene.traverse((o) => {
       // Three.js strips dots from node names on load.
@@ -104,7 +119,7 @@ export class Avatar {
     });
     if (!spine) throw new Error('Courier model is missing its upper spine bone');
     const { bag } = this;
-    const canvas = new MeshStandardMaterial({ color: 0x3f6b5c, roughness: 0.9 });
+    const canvas = new MeshStandardMaterial({ color: new Color(tint), roughness: 0.9 });
     const trim = new MeshStandardMaterial({ color: 0xf3e3b0, roughness: 0.7 });
     const body = new Mesh(new BoxGeometry(0.32, 0.36, 0.14), canvas);
     const flap = new Mesh(new BoxGeometry(0.34, 0.15, 0.16), canvas);

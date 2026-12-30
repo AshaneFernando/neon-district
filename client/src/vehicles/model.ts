@@ -133,7 +133,7 @@ export class VehicleModel {
 
   update(alpha: number, lights: number): void {
     const p = this.physics;
-    this.root.position.lerpVectors(p.previousPosition, p.position, alpha);
+    this.root.position.lerpVectors(p.previousPosition, p.position, alpha).add(p.offset);
     this.root.quaternion.slerpQuaternions(p.previousRotation, p.rotation, alpha);
     this.wheels.forEach((g, i) => {
       const w = p.wheels[i]!;

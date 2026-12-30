@@ -5,7 +5,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: non
 #ui { position: fixed; inset: 0; pointer-events: none; }
 #ui button, #ui select, #ui input { font: inherit; pointer-events: auto; }
 [hidden] { display: none !important; }
-.screen { position: absolute; inset: 0; display: grid; place-content: center; gap: 18px; padding: calc(16px + var(--t)) calc(24px + var(--r)) calc(16px + var(--b)) calc(24px + var(--l)); pointer-events: auto; overflow: auto; }
+.screen { position: absolute; inset: 0; display: grid; place-content: safe center; gap: 18px; padding: calc(16px + var(--t)) calc(24px + var(--r)) calc(16px + var(--b)) calc(24px + var(--l)); pointer-events: auto; overflow: auto; }
 .boot { background: linear-gradient(#16323b, #0e1d23); text-align: center; justify-items: center; }
 h1 { margin: 0; font-size: clamp(40px, 9vh, 76px); line-height: 1; letter-spacing: -.02em; }
 h2 { margin: 0; font-size: 28px; }
@@ -42,11 +42,36 @@ body.touch .prompt { display: none; }
 .rotate { background: var(--ink); text-align: center; z-index: 5; }
 .touch-only, .rotate { display: none !important; }
 body.touch .touch-only { display: grid !important; place-content: center; }
-body.touch .speed { position: absolute; right: calc(24px + var(--r)); bottom: calc(20px + var(--b)); font-size: 18px; text-shadow: 0 1px 3px #000a; }
-.speed b { font-size: 52px; line-height: 1; font-variant-numeric: tabular-nums; }
-body.touch .speed { right: auto; left: 50%; transform: translateX(-50%); bottom: calc(10px + var(--b)); }
-body.touch .prompt { display: none; }
-.prompt { position: absolute; left: 50%; bottom: 22%; transform: translateX(-50%); padding: 8px 16px; border-radius: 6px; background: #0d1c22c0; }
-.clock { margin-left: 6px; opacity: .8; font-variant-numeric: tabular-nums; }
-.help { display: none; }
+body.touch .touch-only[hidden] { display: none !important; }
+body.touch .help { display: none; }
 @media (orientation: portrait) { body.touch .rotate { display: grid !important; } }
+
+#ui button:disabled, #ui input:disabled { opacity: .5; cursor: default; }
+.boot .buttons { justify-content: center; }
+.friends, .terms, .report { background: #0d1c22f2; z-index: 3; }
+.panel p, .panel ul { margin: 0; }
+.panel ul { padding-left: 20px; display: grid; gap: 6px; }
+.field { display: grid; gap: 6px; flex: 1; min-width: 0; }
+#ui .field input, #ui .field select, .chat input { min-height: 46px; width: 100%; padding: 0 12px; border-radius: 6px; border: 1px solid #ffffff44; background: #1b343c; color: var(--paper); font-size: 16px; -webkit-user-select: text; user-select: text; }
+.join { display: flex; gap: 10px; align-items: end; }
+.join input { text-transform: uppercase; letter-spacing: .14em; }
+.trouble { min-height: 1.4em; color: #ffc9ae; }
+.room-panel { display: grid; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid #ffffff2a; }
+.code strong { font-size: 26px; letter-spacing: .14em; -webkit-user-select: text; user-select: text; }
+#ui .players { list-style: none; padding: 0; }
+.players li { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.players span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.players span::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 8px; border-radius: 3px; background: var(--who); outline: 1px solid #ffffff66; }
+.players small { flex: 1; opacity: .75; white-space: nowrap; }
+#ui .players button { min-height: 40px; padding: 0 12px; }
+.notice { position: absolute; top: calc(14px + var(--t)); left: 50%; transform: translateX(-50%); max-width: 80vw; padding: 8px 16px; border-radius: 6px; background: #0d1c22d0; opacity: 0; transition: opacity .3s; z-index: 4; }
+.notice.on { opacity: 1; }
+.chat { position: absolute; left: calc(14px + var(--l)); bottom: calc(64px + var(--b)); width: min(420px, 52vw); display: grid; gap: 8px; }
+.chat ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; text-shadow: 0 1px 2px #000; overflow-wrap: anywhere; }
+.chat li { justify-self: start; padding: 3px 10px; border-radius: 5px; background: #0d1c2299; transition: opacity .8s; }
+.chat li.old { opacity: 0; }
+.chat:has(form:not([hidden])) li { opacity: 1; }
+.chat b { padding-left: 8px; border-left: 4px solid var(--who); }
+.chat form { display: flex; gap: 8px; }
+body.touch .chat { top: calc(92px + var(--t)); bottom: auto; }
+#ui .talk { position: absolute; top: calc(10px + var(--t)); right: calc(104px + var(--r)); background: #0d1c22b0; }

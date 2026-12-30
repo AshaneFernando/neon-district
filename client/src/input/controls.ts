@@ -20,7 +20,7 @@ export class Controls {
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly touchUi: { stick: HTMLElement; knob: HTMLElement; jump: HTMLElement; use: HTMLElement }, private readonly settings: Settings) {
     addEventListener('keydown', (e) => {
-      if (!this.enabled || e.ctrlKey || e.metaKey || !GAME_KEYS.has(e.code)) return;
+      if (!this.enabled || (e.target as Element | null)?.matches?.('input, select, textarea') || e.ctrlKey || e.metaKey || !GAME_KEYS.has(e.code)) return;
       e.preventDefault();
       if (e.repeat) return;
       this.keys.add(e.code);

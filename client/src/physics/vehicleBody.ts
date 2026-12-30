@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 } from 'three';
-import { dragForce, driveForce, steerLimit, TICK_DT, VEHICLES, type DriveInput, type VehicleKind, type VehicleSpec } from '@calder/shared';
+import { dragForce, driveForce, steerLimit, TICK_DT, VEHICLES, type CarState, type DriveInput, type VehicleKind, type VehicleSpec } from '@calder/shared';
 import type { Physics, Vec3 } from './physics.ts';
 
 /** Body centre height above the ground at rest. */
@@ -29,6 +29,10 @@ export class VehicleBody {
   braking = false;
   /** Sudden speed change this tick, for crash sounds. */
   impact = 0;
+  /** True when another computer simulates this car and this one only follows. */
+  remote = false;
+  /** Drawn this far from the true position, fading out, so network corrections do not show as jumps. */
+  readonly offset = new Vector3();
   private upsideDown = 0;
   private readonly lastVelocity = new Vector3();
   private readonly ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
@@ -56,7 +60,9 @@ export class VehicleBody {
   tick(input: DriveInput | null): void {
     this.previousPosition.copy(this.position);
     this.previousRotation.copy(this.rotation);
+    this.offset.multiplyScalar(0.9);
     this.impact = 0;
+    if (this.remote) return;
     if (!input && this.body.isSleeping()) {
       if (new Vector3(0, 1, 0).applyQuaternion(this.rotation).y < 0.35) this.setUpright();
       return;
@@ -151,12 +157,79 @@ export class VehicleBody {
 
   /** Call after the physics step. */
   capture(): void {
-    if (this.body.isSleeping()) return;
+    if (this.remote || this.body.isSleeping()) return;
     this.position.copy(this.body.translation() as Vector3);
     this.rotation.copy(this.body.rotation() as Quaternion);
     const v = new Vector3().copy(this.body.linvel() as Vector3);
     this.impact = v.distanceTo(this.lastVelocity);
     this.lastVelocity.copy(v);
+  }
+
+  /** Everything another computer needs to continue this car. */
+  read(i: number): CarState {
+    const { position: p, rotation: q } = this, v = this.body.linvel(), w = this.body.angvel();
+    return { i, px: p.x, py: p.y, pz: p.z, x: q.x, y: q.y, z: q.z, w: q.w, vx: v.x, vy: v.y, vz: v.z, wx: w.x, wy: w.y, wz: w.z, steer: this.steer, braking: this.braking, awake: !this.body.isSleeping() };
+  }
+
+  /** Continues from a state sent by the host. The visible car glides there unless it is far away. */
+  write(s: CarState): void {
+    const before = this.position.clone();
+    const q = new Quaternion(s.x, s.y, s.z, s.w).normalize();
+    this.body.setTranslation({ x: s.px, y: s.py, z: s.pz }, s.awake);
+    this.body.setRotation(q, s.awake);
+    this.body.setLinvel({ x: s.vx, y: s.vy, z: s.vz }, s.awake);
+    this.body.setAngvel({ x: s.wx, y: s.wy, z: s.wz }, s.awake);
+    this.steer = s.steer;
+    this.position.set(s.px, s.py, s.pz);
+    this.rotation.copy(q);
+    this.lastVelocity.set(s.vx, s.vy, s.vz);
+    this.previousPosition.copy(this.position);
+    this.previousRotation.copy(q);
+    if (!s.awake) this.body.sleep();
+    this.hide(before.sub(this.position));
+  }
+
+  /** Shifts the running simulation by a measured error without stopping it. */
+  nudge(move: Vector3, turn: Quaternion, velocity: Vector3, spin: Vector3): void {
+    const v = new Vector3().copy(this.body.linvel() as Vector3).add(velocity), w = new Vector3().copy(this.body.angvel() as Vector3).add(spin);
+    this.position.add(move);
+    this.previousPosition.add(move);
+    this.rotation.premultiply(turn).normalize();
+    this.previousRotation.premultiply(turn).normalize();
+    this.body.setTranslation(this.position, true);
+    this.body.setRotation(this.rotation, true);
+    this.body.setLinvel(v, true);
+    this.body.setAngvel(w, true);
+    this.lastVelocity.copy(v);
+    this.hide(move.clone().negate());
+  }
+
+  private hide(by: Vector3): void {
+    this.offset.add(by);
+    if (this.offset.length() > 6) this.offset.set(0, 0, 0);
+  }
+
+  setRemote(on: boolean): void {
+    if (this.remote === on) return;
+    this.remote = on;
+    this.body.setBodyType(on ? RAPIER.RigidBodyType.KinematicPositionBased : RAPIER.RigidBodyType.Dynamic, true);
+  }
+
+  /** Moves a remote car to where it should be shown now. */
+  follow(at: Vector3, rotation: Quaternion, velocity: Vector3, steer: number, braking: boolean): void {
+    if (at.distanceTo(this.position) > 8) this.previousPosition.copy(at);
+    this.position.copy(at);
+    this.rotation.copy(rotation);
+    this.body.setNextKinematicTranslation(at);
+    this.body.setNextKinematicRotation(rotation);
+    this.speed = velocity.dot(new Vector3(0, 0, 1).applyQuaternion(rotation));
+    this.steer = steer;
+    this.braking = braking;
+    for (const w of this.wheels) {
+      w.spin += (this.speed / this.spec.wheelRadius) * TICK_DT;
+      w.y = this.spec.wheelRadius - RIDE_HEIGHT;
+      w.slip = 0;
+    }
   }
 
   get yaw(): number {
@@ -193,5 +266,6 @@ export class VehicleBody {
     this.capture();
     this.previousPosition.copy(this.position);
     this.previousRotation.copy(this.rotation);
+    this.offset.set(0, 0, 0);
   }
 }

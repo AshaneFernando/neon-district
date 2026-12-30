@@ -65,15 +65,19 @@ export class CharacterBody {
   jumped = false;
   /** Downward speed at touchdown, or 0 when not landing this tick. */
   landingSpeed = 0;
+  /** Drawn this far from the true position, fading out, so network corrections do not show as jumps. */
+  readonly offset: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly collider: RAPIER.Collider;
   private readonly controller: RAPIER.KinematicCharacterController;
 
   constructor(private readonly physics: Physics, spawn: Vec3, spawnFacing: number) {
     this.state = createLocomotion(spawnFacing);
-    this.position = { ...spawn };
-    this.previous = { ...spawn };
+    this.position = { x: spawn.x, y: spawn.y, z: spawn.z };
+    this.previous = { ...this.position };
     this.body = physics.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(spawn.x, spawn.y + FOOT + SKIN, spawn.z));
-    this.collider = physics.world.createCollider(RAPIER.ColliderDesc.capsule(CAPSULE.halfHeight, CAPSULE.radius), this.body);
+    this.collider = physics.world.createCollider(RAPIER.ColliderDesc.capsule(CAPSULE.halfHeight, CAPSULE.radius)
+      // Cars never bounce off people. World.shove moves people aside instead.
+      .setSolverGroups(0), this.body);
     const c = physics.world.createCharacterController(SKIN);
     c.enableSnapToGround(SNAP);
     c.setMaxSlopeClimbAngle((48 * Math.PI) / 180);
@@ -115,10 +119,73 @@ export class CharacterBody {
     return this.physics.sweep(from, { x: 0, y: -1, z: 0 }, reach, PROBE_RADIUS, this.body) < reach;
   }
 
+  /** Moves straight to a position without waiting for the physics step, so several ticks can run at once. */
+  private settle(): void {
+    this.body.setTranslation({ x: this.position.x, y: this.position.y + FOOT + SKIN, z: this.position.z }, true);
+    this.physics.world.propagateModifiedBodyPositionsToColliders();
+  }
+
+  /** Goes back to a confirmed state, then repeats the inputs since. The visible position glides to the result. */
+  rewind(at: Vec3, state: LocomotionState, inputs: InputFrame[], each: (index: number) => void): void {
+    const { x, y, z } = this.position;
+    Object.assign(this.position, { x: at.x, y: at.y, z: at.z });
+    Object.assign(this.previous, this.position);
+    Object.assign(this.state, state);
+    this.settle();
+    inputs.forEach((input, i) => {
+      this.tick(input);
+      this.settle();
+      each(i);
+    });
+    this.hide(x - this.position.x, y - this.position.y, z - this.position.z);
+  }
+
+  private hide(x: number, y: number, z: number): void {
+    const o = this.offset;
+    o.x += x;
+    o.y += y;
+    o.z += z;
+    // A long way is a respawn, not a correction.
+    if (Math.hypot(o.x, o.y, o.z) > 3) o.x = o.y = o.z = 0;
+  }
+
+  fadeOffset(): void {
+    this.offset.x *= 0.88;
+    this.offset.y *= 0.88;
+    this.offset.z *= 0.88;
+  }
+
+  /** Follows a player simulated elsewhere. */
+  follow(at: Vec3, state: Partial<LocomotionState>): void {
+    Object.assign(this.previous, this.position);
+    Object.assign(this.position, { x: at.x, y: at.y, z: at.z });
+    if (Math.hypot(at.x - this.previous.x, at.y - this.previous.y, at.z - this.previous.z) > 4) Object.assign(this.previous, this.position);
+    this.jumped = Boolean(this.state.grounded && state.grounded === false && (state.vy ?? 0) > 2);
+    Object.assign(this.state, state);
+    this.body.setNextKinematicTranslation({ x: at.x, y: at.y + FOOT + SKIN, z: at.z });
+  }
+
+  /** Slides sideways, ignoring the car that is pushing. */
+  slide(dx: number, dz: number, ignore: RAPIER.RigidBody): void {
+    this.settle();
+    this.controller.computeColliderMovement(this.collider, { x: dx, y: 0.02, z: dz }, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, (c) => c.parent()?.handle !== ignore.handle);
+    const m = this.controller.computedMovement();
+    this.position.x += m.x;
+    this.position.y += m.y;
+    this.position.z += m.z;
+    this.settle();
+  }
+
+  dispose(): void {
+    this.physics.world.removeCharacterController(this.controller);
+    this.physics.world.removeRigidBody(this.body);
+  }
+
   /** Moves the feet to a point and stops all motion. */
   teleport(to: Vec3, facing: number): void {
     Object.assign(this.position, { x: to.x, y: to.y, z: to.z });
     Object.assign(this.previous, this.position);
+    Object.assign(this.offset, { x: 0, y: 0, z: 0 });
     Object.assign(this.state, createLocomotion(facing));
     this.body.setTranslation({ x: to.x, y: to.y + FOOT + SKIN, z: to.z }, true);
   }

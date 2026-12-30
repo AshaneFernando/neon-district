@@ -1,14 +1,16 @@
 import './style.css';
 import { platform } from '../core/platform.ts';
 import type { Settings } from '../core/settings.ts';
+import { ROOM_HTML } from './roomUi.ts';
 
 const HTML = `
 <div class="stats" hidden></div>
-<div class="help" hidden>WASD move &nbsp; Mouse look &nbsp; Space jump &nbsp; Shift sprint &nbsp; F enter or leave a car &nbsp; Esc menu</div>
+<div class="help" hidden>WASD move &nbsp; Mouse look &nbsp; Space jump &nbsp; Shift sprint &nbsp; F enter or leave a car &nbsp; T chat &nbsp; Esc menu</div>
 <div class="prompt" role="status" hidden></div>
 <div class="speed" hidden><b></b> km/h</div>
 <div class="play" hidden>
   <button class="menu touch-only">Menu</button>
+  <button class="talk touch-only" hidden>Chat</button>
   <div class="stick touch-only"><i></i></div>
   <button class="use touch-only" hidden>Drive</button>
   <button class="jump touch-only">Jump</button>
@@ -17,11 +19,12 @@ const HTML = `
   <h1>Calder Run</h1>
   <p class="message" role="status">Loading Port Calder</p>
   <div class="bar"><i></i></div>
-  <button class="primary start" hidden>Play</button>
+  <div class="buttons"><button class="primary start" hidden>Play</button><button class="with-friends" hidden>Play with friends</button></div>
 </div>
 <div class="screen pause" role="dialog" aria-label="Paused" hidden>
   <div class="panel">
     <h2>Paused</h2>
+    <div class="room-panel" hidden></div>
     <label class="row">Graphics quality
       <select name="quality"><option value="auto">Automatic</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
     <label class="row"><span>Time of day <output class="clock"></output></span> <input type="range" class="time" min="0" max="23.75" step="0.25"></label>
@@ -29,10 +32,11 @@ const HTML = `
     <label class="row">Volume <input type="range" name="volume" min="0" max="1" step="0.05"></label>
     <label class="row">Invert vertical look <input type="checkbox" name="invertY"></label>
     <label class="row">Show performance figures <input type="checkbox" name="showStats"></label>
-    <div class="buttons"><button class="primary resume">Resume</button><button class="respawn">Return to start</button><button class="fullscreen">Fullscreen</button></div>
+    <div class="buttons"><button class="primary resume">Resume</button><button class="respawn">Return to start</button><button class="fullscreen">Fullscreen</button><button class="with-friends">Play with friends</button><button class="host-test">Test hosting</button></div>
+    <p class="test-result" role="status" hidden></p>
   </div>
 </div>
-<div class="screen rotate"><h2>Turn your device sideways</h2><p>Calder Run is played in landscape.</p></div>`;
+<div class="screen rotate"><h2>Turn your device sideways</h2><p>Calder Run is played in landscape.</p></div>` + ROOM_HTML;
 
 export class Ui {
   onStart: () => void = () => undefined;
@@ -73,6 +77,7 @@ export class Ui {
       ? 'Left thumb moves, right thumb looks. Push the stick to its edge to sprint.'
       : 'Port Calder is yours to explore. Three cars are parked beside you.';
     this.get('.bar').hidden = true;
+    this.get('.boot .with-friends').hidden = false;
     const start = this.get('.start');
     start.hidden = false;
     start.focus();
@@ -81,7 +86,7 @@ export class Ui {
   fail(message: string): void {
     this.show('boot');
     this.get('.message').textContent = message;
-    this.get('.bar').hidden = this.get('.start').hidden = true;
+    this.get('.bar').hidden = this.get('.start').hidden = this.get('.boot .with-friends').hidden = true;
   }
 
   show(screen: 'boot' | 'pause' | 'play'): void {
@@ -90,7 +95,11 @@ export class Ui {
     this.get('.play').hidden = screen !== 'play';
     if (screen !== 'play') this.get('.prompt').hidden = true;
     this.get('.stats').hidden = screen === 'boot' || !this.settings.showStats;
-    if (screen === 'pause') this.get('.resume').focus();
+    if (screen !== 'play') this.get('.speed').hidden = true;
+    if (screen === 'pause') {
+      this.get('.resume').focus({ preventScroll: true });
+      this.get('.pause').scrollTop = 0;
+    }
     if (screen === 'play') (document.activeElement as HTMLElement | null)?.blur();
   }
 
@@ -142,7 +151,19 @@ export class Ui {
     }
   }
 
-  private get(selector: string): HTMLElement {
+  /** Only the host, or a solo player, can change the time or run the hosting test. */
+  setControl(canChangeTime: boolean, inRoom: boolean): void {
+    (this.get('.time') as HTMLInputElement).disabled = !canChangeTime;
+    this.get('.pause .with-friends').hidden = this.get('.host-test').hidden = inRoom;
+  }
+
+  testResult(text: string): void {
+    const el = this.get('.test-result');
+    el.hidden = !text;
+    el.textContent = text;
+  }
+
+  get(selector: string): HTMLElement {
     const el = this.root.querySelector<HTMLElement>(selector);
     if (!el) throw new Error(`Missing UI element ${selector}`);
     return el;

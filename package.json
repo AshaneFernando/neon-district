@@ -5,23 +5,28 @@
   "type": "module",
   "workspaces": [
     "client",
+    "server",
     "shared"
   ],
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "dev": "npm run dev -w client",
-    "dev:phone": "npm run dev -w client -- --host",
+    "dev": "node tools/dev.mjs",
+    "dev:phone": "node tools/dev.mjs --host",
     "build": "npm run build -w client && npm run budget",
-    "preview": "npm run preview -w client",
-    "typecheck": "tsc --noEmit -p client && tsc --noEmit -p shared",
+    "preview": "node tools/dev.mjs --preview",
+    "typecheck": "tsc --noEmit -p client && tsc --noEmit -p shared && tsc --noEmit -p server",
     "test": "vitest run",
     "test:e2e": "playwright test",
     "budget": "node tools/check-budget.mjs",
-    "assets": "node tools/build-assets.mjs && node tools/build-icons.mjs"
+    "assets": "node tools/build-assets.mjs && node tools/build-icons.mjs",
+    "deploy": "npm run build && wrangler deploy --env staging && wrangler d1 migrations apply DB --env staging --remote",
+    "deploy:production": "npm run build && wrangler deploy --env production && wrangler d1 migrations apply DB --env production --remote",
+    "reports": "wrangler d1 execute DB --env production --remote --command \"SELECT id, created_at, room, reporter_name, target_name, reason, chat FROM reports WHERE reviewed_at IS NULL ORDER BY created_at LIMIT 50\""
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "5.20261227.1",
     "@gltf-transform/core": "4.5.1",
     "@gltf-transform/extensions": "4.5.1",
     "@gltf-transform/functions": "4.5.1",
@@ -32,6 +37,7 @@
     "sharp": "0.35.6",
     "typescript": "7.1.2",
     "vite": "8.4.6",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "wrangler": "4.177.0"
   }
 }

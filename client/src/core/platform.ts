@@ -25,6 +25,16 @@ export const platform = {
     }
   },
 
+  /** Returns false where the browser does not allow it, such as pages without HTTPS. */
+  async copy(text: string): Promise<boolean> {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
   canFullscreen: (): boolean => document.fullscreenEnabled === true,
   isFullscreen: (): boolean => document.fullscreenElement !== null,
 

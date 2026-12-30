@@ -1,6 +1,6 @@
 # Calder Run: build plan
 
-Status: **M2 built, awaiting playtest** (browser-only scope approved 2026-12-29).
+Status: **M3 built and tested locally; not yet deployed** (needs a Cloudflare account) (browser-only scope approved 2026-12-29).
 Date: 2026-12-29
 
 *Calder Run* is a working title for an open-world action-driving game set in **Port Calder**, a fictional harbour district. You play a courier who takes timed deliveries and street races for cash. A quick web search found no existing game with either name. That is not a trademark clearance, so do one before launch.
@@ -129,19 +129,30 @@ Stylised low-poly with PBR materials, HDRI skies and strong time-of-day colour. 
 
 ### 4.3 TURN
 
-The Worker calls Cloudflare's `generate-ice-servers` endpoint with a secret key. Clients receive only a short-lived username and password: 2-hour lifetime, refreshed before expiry, revoked when a player is kicked.
+The Worker calls Cloudflare's `generate-ice-servers` endpoint with a secret key. Clients receive only a short-lived username and password: 2-hour lifetime, refreshed before expiry. There is no kick feature yet, so nothing is revoked early.
 
 ### 4.4 Sync
 
 | Item | Value |
 |---|---|
-| Client input | 30 Hz, each packet repeating the last 3 inputs to survive loss |
+| Client input | 30 Hz, each packet repeating the last 8 ticks, so three packets in a row can be lost |
 | Host snapshots | 20 Hz, quantised binary, changes only, nearby entities prioritised |
 | Remote entities | Rendered about 100 ms in the past, interpolated |
 | Own character | Predicted locally, replayed from the last acknowledged input |
-| Own vehicle | Predicted in local Rapier; small errors blended, large errors snapped |
+| Own vehicle | Predicted in local Rapier; each snapshot fixes a quarter of the error, and errors over 5 m snap |
 
-Rough worst case: 72 entities x 18 bytes x 20 Hz x 7 clients is about **1.5 Mbps host upload** before delta compression and interest filtering. The M3 target is under 1 Mbps.
+Rough worst case: 72 entities x 18 bytes x 20 Hz x 7 clients is about **1.5 Mbps host upload** before delta compression and interest filtering. The M3 target is under 1 Mbps. **Measured in M3: 0.42 Mbps with 8 people driving**, before AI traffic.
+
+### 4.4.1 M3 results
+
+| Check | Result |
+|---|---|
+| 8 real browsers in one room, then the host leaves | Passes |
+| 150 ms round trip and 3% loss | Passes; own-car corrections stayed around 1 cm |
+| Host page frozen for 12 seconds | Replaced, then rejoins as a client |
+| Hosting 7 simulated drivers on the development laptop | 35 to 60 fps on Medium over three runs, 1.3 to 3.2 ms of simulation per frame |
+| Hosting on a phone | **Not measured.** Needs a real phone: Menu, then Test hosting |
+| Safari | **Not tested.** The WebKit test build for Windows has no WebRTC |
 
 ### 4.5 Combat validation on the host
 
@@ -224,8 +235,8 @@ Preset choice uses device hints and a short GPU test on first launch, then adjus
 ## 8. Deployment
 
 - One Worker serves the client as static assets and the API, so no CORS is needed.
-- Static assets are limited to 25 MiB per file. City chunks and larger media go to R2 under content-hashed names with one-year immutable caching.
-- `staging` and `production` have separate Durable Objects, D1 databases, R2 buckets and TURN keys.
+- Static assets are limited to 25 MiB per file. Every current file is far smaller, so R2 is not used yet. It will be added with the first file that needs it.
+- `staging` and `production` have separate Durable Objects, D1 databases and TURN keys.
 - `npm run deploy` targets staging. Production needs `npm run deploy:production`, so it cannot happen by accident.
 
 **Running cost at small scale**
