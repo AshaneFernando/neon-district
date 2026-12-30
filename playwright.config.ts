@@ -20,7 +20,9 @@ export default defineConfig({
     { name: 'firefox', use: { browserName: 'firefox', launchOptions: { firefoxUserPrefs: pretendMicFirefox } }, grep: /@smoke/ },
     { name: 'webkit', use: { browserName: 'webkit' }, grep: /@smoke/ },
     { name: 'android', use: { ...devices['Pixel 7 landscape'], channel: 'chrome', ...gpu }, grep: /@touch/ },
+    // Safari's engine at the size of an iPhone. Not the same as a real one, but it finds layout and script problems.
+    { name: 'iphone', use: { ...devices['iPhone 13 landscape'] }, grep: /@iphone/ },
     // Several players or a speed measurement per test, so these run last and one at a time.
-    { name: 'crowd', use: { channel: 'chrome', ...gpu }, grep: /@crowd/, workers: 1, fullyParallel: false, dependencies: ['chrome', 'edge', 'firefox', 'webkit', 'android'] },
+    { name: 'crowd', use: { channel: 'chrome', ...gpu }, grep: /@crowd/, workers: 1, fullyParallel: false, dependencies: ['chrome', 'edge', 'firefox', 'webkit', 'android', 'iphone'] },
   ],
 });

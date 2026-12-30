@@ -5,7 +5,7 @@ const STICK_RADIUS = 56;
 const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyC', 'KeyF',
   'KeyR', 'KeyV', 'KeyQ', 'KeyP', 'Tab', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyE']);
 
-export interface TouchUi { stick: HTMLElement; knob: HTMLElement; jump: HTMLElement; use: HTMLElement; fire: HTMLElement; aim: HTMLElement; kick: HTMLElement; reload: HTMLElement; job: HTMLElement }
+export interface TouchUi { stick: HTMLElement; knob: HTMLElement; jump: HTMLElement; use: HTMLElement; fire: HTMLElement; aim: HTMLElement; kick: HTMLElement; reload: HTMLElement; job: HTMLElement; pedals: HTMLElement; gas: HTMLElement; brake: HTMLElement; arms: HTMLElement }
 /** What a gamepad is holding down. */
 export interface PadInput { moveX: number; moveY: number; sprint: boolean; jump: boolean; fire: boolean; aim: boolean }
 
@@ -21,6 +21,11 @@ export class Controls {
   onPassive: () => void = () => undefined;
   /** Start, join or retry a job. */
   onJob: () => void = () => undefined;
+  /** The weapon button was slid towards a weapon, in pixels. */
+  onPoint: (dx: number, dy: number) => void = () => undefined;
+  /** Size of the on-screen buttons. */
+  scale = 1;
+  driving = false;
   pad: PadInput | null = null;
   enabled = false;
   private fireHeld = false;
@@ -41,6 +46,8 @@ export class Controls {
   private useTapped = false;
   private stick = { id: -1, x0: 0, y0: 0, x: 0, y: 0 };
   private look = { id: -1, x: 0, y: 0 };
+  /** 1 to accelerate, -1 to brake or reverse. */
+  private pedal = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly touchUi: TouchUi, private readonly settings: Settings) {
     addEventListener('keydown', (e) => {
@@ -79,6 +86,7 @@ export class Controls {
     this.setAim(false);
     this.onScores(false);
     this.look.id = -1;
+    this.press(0);
     this.endStick();
   }
 
@@ -105,10 +113,10 @@ export class Controls {
 
   read(yaw: number, pitch: number): InputFrame {
     const on = (...codes: string[]): number => (codes.some((c) => this.keys.has(c)) ? 1 : 0);
-    const { pad } = this, push = Math.hypot(this.stick.x, this.stick.y);
+    const { pad } = this, push = Math.hypot(this.stick.x, this.stick.y), pedals = this.driving && this.settings.pedals;
     const frame: InputFrame = {
       moveX: on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft') + this.stick.x + (pad?.moveX ?? 0),
-      moveY: on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown') + this.stick.y + (pad?.moveY ?? 0),
+      moveY: on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown') + (pedals ? this.pedal : this.stick.y) + (pad?.moveY ?? 0),
       yaw,
       // Pushing the stick to its edge sprints.
       sprint: on('ShiftLeft', 'ShiftRight') === 1 || push > 0.97 || pad?.sprint === true,
@@ -173,9 +181,9 @@ export class Controls {
       if (!this.enabled) return;
       e.preventDefault();
       for (const t of e.changedTouches) {
-        if (t.clientX < innerWidth * 0.45 && this.stick.id === -1) {
+        if ((this.settings.leftHanded ? innerWidth - t.clientX : t.clientX) < innerWidth * 0.45 && this.stick.id === -1) {
           this.stick = { id: t.identifier, x0: t.clientX, y0: t.clientY, x: 0, y: 0 };
-          this.touchUi.stick.style.transform = `translate(${t.clientX}px, ${t.clientY}px)`;
+          this.touchUi.stick.style.transform = `translate(${t.clientX}px, ${t.clientY}px) scale(${this.scale})`;
           this.touchUi.stick.classList.add('active');
         } else if (this.look.id === -1) {
           this.look = { id: t.identifier, x: t.clientX, y: t.clientY };
@@ -217,6 +225,34 @@ export class Controls {
     tap(this.touchUi.job, () => this.onJob());
     tap(this.touchUi.kick, () => (this.kickTapped = true));
     tap(this.touchUi.reload, () => (this.reloadTapped = true));
+    // A thumb can roll from one pedal to the other without letting go.
+    const { pedals, gas, brake, arms } = this.touchUi;
+    const tread = (e: TouchEvent): void => {
+      e.preventDefault();
+      const t = e.targetTouches[0], away = (el: HTMLElement): number => { const r = el.getBoundingClientRect(); return Math.hypot(t!.clientX - r.x - r.width / 2, t!.clientY - r.y - r.height / 2) / r.width; };
+      this.press(!t || !this.enabled ? 0 : away(gas) <= away(brake) ? 1 : -1);
+    };
+    for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const) pedals.addEventListener(type, tread, { passive: false });
+    // Tap to open the weapons, or slide towards one and let go.
+    let from = { x: 0, y: 0 }, slid = false, wasOpen = false;
+    arms.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      if (!this.enabled) return;
+      const t = e.changedTouches[0]!;
+      from = { x: t.clientX, y: t.clientY };
+      slid = false;
+      wasOpen = arms.classList.contains('on');
+      if (!wasOpen) this.onWheel(true);
+    }, { passive: false });
+    arms.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      const t = e.changedTouches[0]!, dx = t.clientX - from.x, dy = t.clientY - from.y;
+      if (!slid && Math.hypot(dx, dy) < 14) return;
+      slid = true;
+      from = { x: t.clientX, y: t.clientY };
+      this.onPoint(dx * 1.6, dy * 1.6);
+    }, { passive: false });
+    for (const type of ['touchend', 'touchcancel'] as const) arms.addEventListener(type, () => { if (slid || wasOpen) this.onWheel(false); });
     // The same thumb fires and keeps aiming.
     let x = 0, y = 0;
     this.touchUi.fire.addEventListener('touchstart', (e) => {
@@ -236,13 +272,26 @@ export class Controls {
     for (const type of ['touchend', 'touchcancel'] as const) this.touchUi.jump.addEventListener(type, () => (this.jumpTouch = false));
   }
 
+  private press(pedal: number): void {
+    this.pedal = pedal;
+    this.touchUi.gas.classList.toggle('on', pedal > 0);
+    this.touchUi.brake.classList.toggle('on', pedal < 0);
+  }
+
   private moveStick(x: number, y: number): void {
-    let dx = (x - this.stick.x0) / STICK_RADIUS;
-    let dy = (y - this.stick.y0) / STICK_RADIUS;
+    const reach = STICK_RADIUS * this.scale;
+    let dx = (x - this.stick.x0) / reach;
+    let dy = (y - this.stick.y0) / reach;
     const length = Math.hypot(dx, dy);
     if (length > 1) {
       dx /= length;
       dy /= length;
+      // The stick comes along with a thumb that goes too far, so turning back works at once.
+      if (length > 1.25) {
+        this.stick.x0 = x - dx * reach * 1.25;
+        this.stick.y0 = y - dy * reach * 1.25;
+        this.touchUi.stick.style.transform = `translate(${this.stick.x0}px, ${this.stick.y0}px) scale(${this.scale})`;
+      }
     }
     this.stick.x = dx;
     this.stick.y = -dy;

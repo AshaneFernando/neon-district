@@ -124,7 +124,7 @@ test('a job is started with the on-screen button @touch', async ({ page }) => {
   await page.getByRole('button', { name: 'Start', exact: true }).tap();
   await expect(page.locator('.task strong')).toHaveText('Hot Lunch');
   // Nothing important may sit on top of anything else.
-  const boxes = await Promise.all(['.side .map', '.task', '.vitals', '.menu.touch-only', '.fire', '.jump'].map(async (s) => ({ s, b: await page.locator(s).first().boundingBox().catch(() => null) })));
+  const boxes = await Promise.all(['.side .map', '.task', '.vitals', '.menu', '.fire', '.jump'].map(async (s) => ({ s, b: await page.locator(s).first().boundingBox().catch(() => null) })));
   for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) if (a.b && b.b) expect(a.b.x + a.b.width <= b.b.x + 1 || b.b.x + b.b.width <= a.b.x + 1 || a.b.y + a.b.height <= b.b.y + 1 || b.b.y + b.b.height <= a.b.y + 1, `${a.s} covers ${b.s}`).toBe(true);
   expect(problems).toEqual([]);
 });

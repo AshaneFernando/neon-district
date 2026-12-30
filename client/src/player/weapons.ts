@@ -1,5 +1,6 @@
 import { BoxGeometry, CylinderGeometry, Group, LatheGeometry, Mesh, MeshStandardMaterial, TorusGeometry, Vector2, type BufferGeometry } from 'three';
 import type { WeaponName } from '@calder/shared';
+import { merged } from '../render/merge.ts';
 
 const steel = new MeshStandardMaterial({ color: 0x2b3136, roughness: 0.45, metalness: 0.7 });
 const grip = new MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.85 });
@@ -42,15 +43,15 @@ export function weaponModel(weapon: WeaponName): Group | null {
   if (weapon === 'fists') return null;
   let model = cache.get(weapon);
   if (!model) {
-    model = new Group();
+    const parts = new Group();
     for (const [shape, material, x, y, z, tilt] of PARTS[weapon]()) {
       const part = new Mesh(shape, material);
       part.position.set(x, y, z);
       if (shape instanceof TorusGeometry) part.rotation.y = Math.PI / 2;
       else part.rotation.x = tilt ?? 0;
-      part.castShadow = true;
-      model.add(part);
+      parts.add(part);
     }
+    model = new Group().add(merged(parts));
     cache.set(weapon, model);
   }
   return model.clone();

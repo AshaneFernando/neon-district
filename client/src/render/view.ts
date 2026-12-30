@@ -4,6 +4,7 @@ import { BloomEffect, EffectComposer, EffectPass, RenderPass, SMAAEffect, ToneMa
 import { N8AOPostPass } from 'n8ao';
 import type { Preset } from '../core/quality.ts';
 import { extensionOf } from './extend.ts';
+import { shadows } from './merge.ts';
 import { daylightAt, type Daylight } from './daylight.ts';
 import { Sky } from './sky.ts';
 
@@ -104,7 +105,7 @@ export class View {
 
   applyPreset(preset: Preset): void {
     this.preset = preset;
-    this.scale = preset.maxScale;
+    this.scale = preset.startScale;
     this.camera.far = preset.viewDistance;
     const fog = this.scene.fog as Fog;
     fog.near = preset.viewDistance * 0.35;
@@ -112,6 +113,8 @@ export class View {
     for (const light of this.lampLights) this.scene.remove(light);
     this.lampLights = Array.from({ length: preset.lampLights }, () => new PointLight(0xffcf94, 0, 24, 1.7));
     for (const light of this.lampLights) this.scene.add(light);
+    // A single shadow map is a square around the player, seen from a few metres behind them.
+    shadows.reach = preset.cascades > 1 ? preset.shadowDistance + 10 : preset.shadowDistance * 1.42 + 6;
     this.buildSun(preset);
     this.buildComposer(preset);
     this.resize();

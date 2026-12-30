@@ -8,6 +8,7 @@ import type { Walker } from '../net/role.ts';
 import { RIDE_HEIGHT } from '../physics/vehicleBody.ts';
 import type { Fleet } from '../vehicles/fleet.ts';
 import { extend } from './extend.ts';
+import { limitShadows, shadows } from './merge.ts';
 
 const MOST = MAX_FOLK + SPARE_CARS.length;
 const DRAW = 130, DRIVER_DRAW = 70;
@@ -39,6 +40,7 @@ export class PeopleView {
   private readonly seconds = new Map<Clip, number>();
   private readonly seen = new Map<number, Seen>();
   private time = 0;
+  private shadowed = 0;
 
   constructor(scene: Scene, crowd: GLTF, courier: GLTF) {
     let skinned: SkinnedMesh | null = null;
@@ -72,6 +74,7 @@ mat4 posed() { return boneAt(skinIndex.x) * skinWeight.x + boneAt(skinIndex.y) *
     this.mesh.castShadow = this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;
     this.mesh.count = 0;
+    limitShadows(this.mesh, () => this.shadowed);
     scene.add(this.mesh);
   }
 
@@ -126,8 +129,10 @@ mat4 posed() { return boneAt(skinIndex.x) * skinWeight.x + boneAt(skinIndex.y) *
     this.time += dt;
     const m = new Matrix4(), q = new Quaternion(), up = new Vector3(0, 1, 0), one = new Vector3(1, 1, 1), at = new Vector3();
     let n = 0;
-    const add = (who: number, pose: number): void => {
-      this.mesh.setMatrixAt(n, m);
+    const list: { far: number; who: number; pose: number; matrix: Matrix4 }[] = [];
+    const add = (who: number, pose: number): void => void list.push({ far: at.setFromMatrixPosition(m).distanceTo(camera), who, pose, matrix: m.clone() });
+    const write = ({ who, pose, matrix }: (typeof list)[number]): void => {
+      this.mesh.setMatrixAt(n, matrix);
       // Always the same person for the same number.
       const [skin, hair, top, legs, shoes] = CHOICES.map((list, i) => SHELF[i]! + ((who * [7, 5, 3, 11, 13][i]! + (who >> 2) + i * 3) % list.length)) as [number, number, number, number, number];
       this.outfit.setXYZW(n, skin, hair, top, legs);
@@ -142,18 +147,20 @@ mat4 posed() { return boneAt(skinIndex.x) * skinWeight.x + boneAt(skinIndex.y) *
       s.fall = Math.max(0, Math.min(1, s.fall + (f.state === 'down' ? 1.1 : -1.9) * dt));
       const clip: Clip = f.speed > 2.8 ? 'Jog_Fwd_Loop' : f.speed > 0.15 ? 'Walk_Loop' : 'Idle_Loop', pace = CLIPS.find((k) => k[0] === clip)![2];
       s.phase += (dt * (pace ? f.speed / pace : 1)) / this.seconds.get(clip)!;
-      if (n >= MOST || Math.hypot(f.x - camera.x, f.z - camera.z) > DRAW) continue;
+      if (list.length >= MOST || Math.hypot(f.x - camera.x, f.z - camera.z) > DRAW) continue;
       m.compose(at.set(f.x, f.y, f.z), q.setFromAxisAngle(up, f.facing), one.setScalar(0.94 + ((f.n * 29) % 12) / 100));
       add(f.n, s.fall > 0 ? this.frame('Death01', s.fall) : this.frame(clip, s.phase));
     }
     for (const n of this.seen.keys()) if (!here.has(n)) this.seen.delete(n);
     one.setScalar(1);
     fleet.vehicles.forEach(({ body, model }, i) => {
-      if (!body.npc || body.gone || n >= MOST || model.root.position.distanceTo(camera) > DRIVER_DRAW) return;
+      if (!body.npc || body.gone || list.length >= MOST || model.root.position.distanceTo(camera) > DRIVER_DRAW) return;
       const { seat } = body.spec, { root } = model;
       m.compose(at.set(seat.x, seat.y - RIDE_HEIGHT, seat.z).applyQuaternion(root.quaternion).add(root.position), root.quaternion, one);
       add(i, this.frame('Driving_Loop', this.time * 0.2));
     });
+    list.sort((a, b) => a.far - b.far).forEach(write);
+    this.shadowed = list.filter((p) => p.far < shadows.reach).length;
     this.mesh.count = n;
     this.mesh.visible = n > 0;
     if (!n) return;

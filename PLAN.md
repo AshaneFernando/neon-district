@@ -1,6 +1,6 @@
 # Calder Run: build plan
 
-Status: **M6 built, awaiting playtest** (browser-only scope approved 2026-12-29).
+Status: **M7 built, awaiting tests on real phones and a Mac** (browser-only scope approved 2026-12-29).
 Date: 2026-12-29
 
 *Calder Run* is a working title for an open-world action-driving game set in **Port Calder**, a fictional harbour district. You play a courier who takes timed deliveries and street races for cash. A quick web search found no existing game with either name. That is not a trademark clearance, so do one before launch.
@@ -233,14 +233,24 @@ Known risk: browser echo cancellation can be weaker when voice is played through
 | | Low | Medium | High |
 |---|---|---|---|
 | Target | 3-year-old phone, 30 fps | Mid-range desktop, 60 fps | Strong desktop, 60 fps |
-| Render scale | 0.6-0.75, dynamic | 1.0, dynamic | Up to 1.5 |
+| Render scale | 0.6-0.75, dynamic, up to 1 on fast devices | 1.0, dynamic | Up to 1.5 |
 | Shadows | 1 map, near only | 3 cascades | 4 cascades |
 | Post-processing | Tone mapping | + bloom, SMAA | + SSAO |
 | View distance | 250 m | 500 m | 900 m |
 | Draw calls | under 150 | under 400 | under 800 |
 | Triangles | under 200k | under 700k | under 1.5M |
 
-**Measured in M6, with traffic and people:** High stays under 800 draw calls and 1.5M triangles, and an automated test checks this. Low is still over its budget in busy streets, at 115 to 192 draw calls and 227k to 279k triangles. Bringing it down is part of M7.
+**Measured in M6, with traffic and people:** High stays under 800 draw calls and 1.5M triangles, and an automated test checks this. Low was over its budget in busy streets then, at 115 to 192 draw calls and 227k to 279k triangles.
+
+**Measured in M7:** Low now needs 75 to 141 draw calls and 62k to 105k triangles in the same streets, and an automated test checks its budget. Distant cars and trees use simpler shapes, small models are single meshes, and only nearby things cast shadows. On the development laptop (Intel Arc graphics) the built-in speed test gives 60 fps, the screen's limit, on Low at phone size and on Medium and High at 1920x1080.
+
+| Real device | Speed test | Hosting test |
+|---|---|---|
+| Android phone, about 3 years old | **Not measured** | **Not measured** |
+| iPhone, Safari | **Not measured** | **Not measured** |
+| Mac, Safari | **Not measured** | **Not measured** |
+
+**Browsers:** automated tests drive Chrome, Edge and Firefox on Windows, Chrome with the screen of an Android phone, and Safari's engine at desktop and iPhone size. They do not replace the real devices above.
 
 Preset choice uses device hints and a short GPU test on first launch, then adjusts if frame time drifts. Players can override it.
 

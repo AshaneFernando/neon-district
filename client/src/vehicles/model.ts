@@ -31,7 +31,7 @@ const tinted = (g: BufferGeometry, hex: number): BufferGeometry => {
 const block = (w: number, h: number, l: number, x: number, y: number, z: number, hex: number): BufferGeometry => tinted(new BoxGeometry(w, h, l).translate(x, y, z), hex);
 
 /** Pulls a side view across the car's width with softened edges. */
-function extrude(points: Pt[], width: number, bevel: number, arches?: { z: number[]; r: number }): BufferGeometry {
+function extrude(points: Pt[], width: number, bevel: number, arches?: { z: number[]; r: number }, coarse = false): BufferGeometry {
   const s = new Shape();
   const [first, ...rest] = points;
   s.moveTo(first![0], first![1]);
@@ -45,7 +45,7 @@ function extrude(points: Pt[], width: number, bevel: number, arches?: { z: numbe
     }
   }
   s.closePath();
-  const g = new ExtrudeGeometry(s, { depth: width - bevel * 2, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2, bevelOffset: -bevel, curveSegments: 10 });
+  const g = new ExtrudeGeometry(s, { depth: width - bevel * 2, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: coarse ? 1 : 2, bevelOffset: -bevel, curveSegments: coarse ? 3 : 10 });
   // The shape is drawn as (forward, up), so swing it round to face +Z.
   return g.translate(0, 0, -(width - bevel * 2) / 2).rotateY(-Math.PI / 2);
 }
@@ -63,7 +63,8 @@ export class VehicleModel {
   readonly headlamp = new MeshStandardMaterial({ color: 0xf4f6f2, emissive: 0xfff1d6, emissiveIntensity: 0, roughness: 0.2 });
   readonly tailLamp = new MeshStandardMaterial({ color: 0x6d1410, emissive: 0xff2a18, emissiveIntensity: 0, roughness: 0.3 });
 
-  constructor(private readonly physics: VehicleBody, tint: number) {
+  /** @param coarse The simple shape used for cars in the distance. */
+  constructor(private readonly physics: VehicleBody, tint: number, coarse = false) {
     const { kind } = physics;
     const s = VEHICLES[kind], p = PROFILES[kind];
     const chassis = new Group();
@@ -76,8 +77,8 @@ export class VehicleModel {
       chassis.add(mesh);
     };
     const archR = s.wheelRadius + 0.09, z = s.wheelBase / 2, halfL = s.length / 2, halfW = s.width / 2;
-    const painted = [extrude(p.body, s.width, 0.07, { z: [z, -z], r: archR })];
-    if (p.roof.length) painted.push(extrude(p.roof, s.width - p.inset * 2 - 0.04, 0.03));
+    const painted = [extrude(p.body, s.width, 0.07, { z: [z, -z], r: archR }, coarse)];
+    if (p.roof.length) painted.push(extrude(p.roof, s.width - p.inset * 2 - 0.04, 0.03, undefined, coarse));
     if (p.roof.length) {
       // Front and rear pillars join the body to the roof along the edges of the glass.
       for (const [low, high] of [[p.cabin[0]!, p.cabin[1]!], [p.cabin[3]!, p.cabin[2]!]] as const) {
@@ -86,7 +87,7 @@ export class VehicleModel {
       }
     }
     add(mergeGeometries(painted.map((g) => (g.index ? g.toNonIndexed() : g))), paint);
-    add(extrude(p.cabin, s.width - p.inset * 2, 0.02), glass, false);
+    add(extrude(p.cabin, s.width - p.inset * 2, 0.02, undefined, coarse), glass, false);
 
     const dark = 0x1d2023, parts = [
       block(s.width * 0.86, 0.16, s.length * 0.92, 0, 0.36, 0, dark),
@@ -96,7 +97,7 @@ export class VehicleModel {
       // Wheel wells hide the hollow inside of the body.
       block(s.width * 0.8, archR, archR * 2, 0, 0.34 + archR / 2, z, 0x0c0d0e), block(s.width * 0.8, archR, archR * 2, 0, 0.34 + archR / 2, -z, 0x0c0d0e),
     ];
-    for (const x of [-1, 1]) {
+    if (!coarse) for (const x of [-1, 1]) {
       // Mirrors, door handles and shut lines.
       parts.push(block(0.2, 0.13, 0.1, x * (halfW + 0.06), p.belt + 0.08, kind === 'van' ? 1.5 : 0.55, dark));
       parts.push(block(0.015, 0.03, 0.16, x * (halfW + 0.004), p.belt - 0.14, kind === 'van' ? 0.95 : -0.3, 0x2a2d30));
@@ -104,7 +105,7 @@ export class VehicleModel {
     }
     if (kind === 'van') parts.push(block(0.012, 1.55, 0.012, 0, 1.2, -halfL - 0.004, 0x111315), block(s.width + 0.006, 0.1, 3.2, 0, 1.12, -0.85, 0x2f6b62));
     if (kind === 'coupe') parts.push(block(s.width * 0.84, 0.04, 0.26, 0, 1.06, -halfL + 0.2, dark), block(0.05, 0.16, 0.12, 0.6, 0.98, -halfL + 0.2, dark), block(0.05, 0.16, 0.12, -0.6, 0.98, -halfL + 0.2, dark));
-    if (kind !== 'van') {
+    if (kind !== 'van' && !coarse) {
       for (const x of [-0.36, 0.36]) parts.push(block(0.46, 0.12, 0.5, x, 0.36 + s.seat.y * 0.5, -0.12, 0x2b2724), block(0.44, 0.58, 0.12, x, 0.68 + s.seat.y * 0.5, -0.45, 0x2b2724));
     }
     add(mergeGeometries(parts), trim);
@@ -114,6 +115,15 @@ export class VehicleModel {
     lamps(this.tailLamp, p.tail - 0.1, -halfL + 0.0, kind === 'van' ? 0.14 : 0.36, kind === 'van' ? 0.42 : 0.11);
     this.root.add(chassis);
 
+    if (coarse) {
+      const r = s.wheelRadius, wheel = new CylinderGeometry(r, r, 0.2, 9).rotateZ(Math.PI / 2), hub = new CylinderGeometry(r * 0.6, r * 0.6, 0.22, 7).rotateZ(Math.PI / 2);
+      for (const w of physics.wheels) for (const [g, m] of [[wheel, rubber], [hub, alloy]] as const) {
+        const mesh = new Mesh(g, m);
+        mesh.position.set(w.x, w.y, w.z);
+        this.root.add(mesh);
+      }
+      return;
+    }
     const r = s.wheelRadius, tyre = mergeGeometries([new CylinderGeometry(r * 0.97, r * 0.97, 0.2, 22, 1, true).rotateZ(Math.PI / 2), new TorusGeometry(r * 0.83, r * 0.17, 8, 22).rotateY(Math.PI / 2).scale(1.35, 1, 1)]);
     const rim: BufferGeometry[] = [new CylinderGeometry(r * 0.66, r * 0.66, 0.15, 18).rotateZ(Math.PI / 2)];
     for (let i = 0; i < 5; i++) rim.push(new BoxGeometry(0.21, r * 0.6, r * 0.17).translate(0, r * 0.32, 0).rotateX((i / 5) * Math.PI * 2));

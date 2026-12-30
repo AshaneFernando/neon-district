@@ -2,6 +2,20 @@
 
 const PREFIX = 'calder.';
 
+/** Chrome and Edge offer to install the game once, soon after the page opens, so listen from the start. */
+type InstallOffer = Event & { prompt(): Promise<unknown>; userChoice: Promise<{ outcome: string }> };
+let offer: InstallOffer | null = null, offerChanged: () => void = () => undefined;
+globalThis.addEventListener?.('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  offer = e as InstallOffer;
+  offerChanged();
+});
+globalThis.addEventListener?.('appinstalled', () => {
+  offer = null;
+  offerChanged();
+});
+let awake: WakeLockSentinel | null = null, wantAwake = false;
+
 /** Address of a file in public/assets, wherever the game is hosted. */
 export const assetUrl = (path: string): string => `${import.meta.env.BASE_URL}assets/${path}`;
 
@@ -60,6 +74,55 @@ export const platform = {
   rumble(strength: number, ms: number): void {
     const motor = (platform.gamepad() as (Gamepad & { vibrationActuator?: { playEffect?: (type: string, o: object) => Promise<unknown> } }) | null)?.vibrationActuator;
     void motor?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: Math.min(1, strength), weakMagnitude: Math.min(1, strength * 0.7) }).catch(() => undefined);
+  },
+
+  /** A short buzz. iPhones do not offer this to web pages. */
+  canVibrate: (): boolean => platform.isTouch() && 'vibrate' in navigator,
+  buzz(ms: number): void {
+    // Browsers refuse, with a warning, until the page has been touched.
+    if (platform.canVibrate() && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate(Math.round(ms));
+  },
+
+  /** Stops the screen from dimming while nothing is being touched. */
+  async keepAwake(on: boolean): Promise<void> {
+    wantAwake = on;
+    if (!on) {
+      void awake?.release();
+      awake = null;
+      return;
+    }
+    if (!('wakeLock' in navigator) || (awake && !awake.released)) return;
+    try {
+      const lock = await navigator.wakeLock.request('screen');
+      if (wantAwake) awake = lock;
+      else void lock.release();
+    } catch {
+      // Refused when the battery is low.
+    }
+  },
+
+  /** True when opened from the home screen or as an app. */
+  isInstalled: (): boolean => matchMedia('(display-mode: standalone)').matches || (matchMedia('(display-mode: fullscreen)').matches && !document.fullscreenElement) || (navigator as Navigator & { standalone?: boolean }).standalone === true,
+  /** iPhones and iPads can only be told how. */
+  installs: (): 'button' | 'by hand' | null => platform.isInstalled() ? null : offer ? 'button' : 'standalone' in navigator && platform.isTouch() ? 'by hand' : null,
+  onInstallChange(then: () => void): void {
+    offerChanged = then;
+  },
+  async install(): Promise<void> {
+    const o = offer;
+    if (!o) return;
+    await o.prompt();
+    // An offer can only be used once.
+    offer = null;
+    offerChanged();
+  },
+
+  /** Saves the rest of the game for playing without a connection, and says when that is done. */
+  async saveOffline(done: () => void): Promise<void> {
+    if (!('serviceWorker' in navigator) || (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return;
+    navigator.serviceWorker.addEventListener('message', (e) => { if (e.data === 'saved') done(); });
+    const { active } = await navigator.serviceWorker.ready;
+    active?.postMessage('save');
   },
 
   canFullscreen: (): boolean => document.fullscreenEnabled === true,

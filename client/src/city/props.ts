@@ -1,6 +1,7 @@
 import { BoxGeometry, BufferAttribute, Color, CylinderGeometry, DynamicDrawUsage, IcosahedronGeometry, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3, type BufferGeometry, type Material, type Scene } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Prop, PropKind } from '@calder/shared';
+import { limitShadows, shadows } from '../render/merge.ts';
 import type { Surfaces } from '../render/surfaces.ts';
 
 function paint(g: BufferGeometry, hex: number, shade = 0): BufferGeometry {
@@ -20,10 +21,11 @@ function paint(g: BufferGeometry, hex: number, shade = 0): BufferGeometry {
 }
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, hex: number): BufferGeometry => paint(new BoxGeometry(w, h, d).translate(x, y, z), hex);
 
-function tree(): BufferGeometry {
-  const blob = (r: number, x: number, y: number, z: number, hex: number): BufferGeometry => paint(new IcosahedronGeometry(r, 1).scale(1, 0.86, 1).translate(x, y, z), hex, 0.45);
+/** @param detail 1 up close, 0 for the simpler shape used in the distance. */
+function tree(detail: 0 | 1): BufferGeometry {
+  const blob = (r: number, x: number, y: number, z: number, hex: number): BufferGeometry => paint(new IcosahedronGeometry(detail ? r : r * 1.08, detail).scale(1, 0.86, 1).translate(x, y, z), hex, 0.45);
   return mergeGeometries([
-    paint(new CylinderGeometry(0.11, 0.19, 2.6, 7).translate(0, 1.3, 0), 0x5a4634),
+    paint(new CylinderGeometry(0.11, 0.19, 2.6, detail ? 7 : 4).translate(0, 1.3, 0), 0x5a4634),
     blob(1.55, 0, 3.7, 0, 0x55793a), blob(1.15, 0.95, 3.1, 0.35, 0x4c6e35), blob(1.1, -0.8, 3.2, -0.5, 0x5f8540), blob(0.95, 0.1, 4.75, 0.1, 0x688f47),
   ]);
 }
@@ -46,6 +48,8 @@ function crane(): BufferGeometry {
   return mergeGeometries(parts);
 }
 
+/** The lists are only refilled now and then, so shadows start a little early. */
+const MARGIN = 14;
 const MAX: Record<PropKind, number> = { tree: 900, lamp: 500, container: 420, bench: 160, crane: 4 };
 /** Furthest distance each kind is drawn at. Cranes are landmarks, so they always show. */
 const REACH: Record<PropKind, number> = { tree: 1, lamp: 1, container: 1.6, bench: 0.6, crane: Infinity };
@@ -55,6 +59,10 @@ export class Props {
   readonly lampGlow = new MeshStandardMaterial({ color: 0x2b2f33, emissive: 0xffd49a, emissiveIntensity: 0 });
   private readonly meshes = new Map<PropKind, InstancedMesh>();
   private readonly heads: InstancedMesh;
+  private readonly farTrees: InstancedMesh;
+  /** How many of each stand near enough for their shadow to be seen. */
+  private readonly shadowed = new Map<InstancedMesh, number>();
+  private farShadows = 0;
 
   constructor(scene: Scene, surfaces: Surfaces) {
     const container = new BoxGeometry(6.06, 2.59, 2.44).translate(0, 1.3, 0);
@@ -72,9 +80,12 @@ export class Props {
       m.count = 0;
       m.setColorAt(0, new Color(1, 1, 1));
       scene.add(m);
+      limitShadows(m, () => this.shadowed.get(m) ?? 0);
       return m;
     };
-    this.meshes.set('tree', make(tree(), surfaces.painted, MAX.tree));
+    this.meshes.set('tree', make(tree(1), surfaces.painted, MAX.tree));
+    this.farTrees = make(tree(0), surfaces.painted, MAX.tree);
+    limitShadows(this.farTrees, () => this.farShadows);
     this.meshes.set('lamp', make(lamp(), surfaces.painted, MAX.lamp));
     this.meshes.set('bench', make(bench(), surfaces.painted, MAX.bench));
     this.meshes.set('crane', make(crane(), surfaces.painted, MAX.crane));
@@ -87,19 +98,29 @@ export class Props {
     const m = new Matrix4(), q = new Quaternion(), up = new Vector3(0, 1, 0), at = new Vector3(), s = new Vector3(), tint = new Color();
     for (const [kind, mesh] of this.meshes) {
       const near = props.filter((p) => p.kind === kind).map((p) => ({ p, d: Math.hypot(p.x - x, p.z - z) })).filter((e) => e.d < detail * REACH[kind]).sort((a, b) => a.d - b.d).slice(0, MAX[kind]);
+      // Trees further away are drawn with a simpler shape.
+      const close = kind === 'tree' ? near.filter((e) => e.d < detail * 0.3).length : near.length, seen = (e: { d: number }): boolean => e.d < shadows.reach + MARGIN;
       near.forEach(({ p }, i) => {
+        const to = i < close ? mesh : this.farTrees, n = i < close ? i : i - close;
         m.compose(at.set(p.x, p.y, p.z), q.setFromAxisAngle(up, p.yaw), s.setScalar(p.scale));
-        mesh.setMatrixAt(i, m);
-        mesh.setColorAt(i, tint.set(p.tint));
+        to.setMatrixAt(n, m);
+        to.setColorAt(n, tint.set(p.tint));
         if (kind === 'lamp') this.heads.setMatrixAt(i, m);
       });
-      mesh.count = near.length;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      if (kind === 'lamp') {
-        this.heads.count = near.length;
-        this.heads.instanceMatrix.needsUpdate = true;
+      this.fill(mesh, close);
+      this.shadowed.set(mesh, kind === 'crane' ? close : near.slice(0, close).filter(seen).length);
+      if (kind === 'tree') {
+        this.fill(this.farTrees, near.length - close);
+        this.farShadows = near.slice(close).filter(seen).length;
       }
+      if (kind === 'lamp') this.fill(this.heads, near.length);
     }
+  }
+
+  private fill(mesh: InstancedMesh, count: number): void {
+    mesh.count = count;
+    mesh.visible = count > 0;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
 }

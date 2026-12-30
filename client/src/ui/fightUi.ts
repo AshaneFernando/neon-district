@@ -55,7 +55,6 @@ export class FightUi {
       this.onChoose(Number(b.dataset.slot));
       this.wheel.hidden = true;
     });
-    ui.get('.arms').addEventListener('click', () => (this.wheelOpen ? (this.wheel.hidden = true) : this.openWheel()));
   }
 
   /** Writes to the page only when something changed. */

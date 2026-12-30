@@ -6,6 +6,8 @@ export interface Preset {
   /** Cap on device pixel ratio before render scale is applied. */
   maxPixelRatio: number;
   minScale: number;
+  /** Render scale to begin with. It only rises above this on devices with plenty of speed to spare. */
+  startScale: number;
   maxScale: number;
   cascades: number;
   shadowMapSize: number;
@@ -22,9 +24,9 @@ export interface Preset {
 }
 
 export const PRESETS: Record<PresetName, Preset> = {
-  low: { name: 'low', targetFps: 30, maxPixelRatio: 1.5, minScale: 0.6, maxScale: 0.75, cascades: 1, shadowMapSize: 1024, shadowDistance: 35, viewDistance: 250, carDetail: 14, bloom: false, antialias: false, ambientOcclusion: false, anisotropy: 2, lampLights: 0 },
-  medium: { name: 'medium', targetFps: 60, maxPixelRatio: 1, minScale: 0.7, maxScale: 1, cascades: 3, shadowMapSize: 1024, shadowDistance: 120, viewDistance: 500, carDetail: 22, bloom: true, antialias: true, ambientOcclusion: false, anisotropy: 4, lampLights: 4 },
-  high: { name: 'high', targetFps: 60, maxPixelRatio: 1.5, minScale: 0.7, maxScale: 1, cascades: 4, shadowMapSize: 2048, shadowDistance: 200, viewDistance: 900, carDetail: 28, bloom: true, antialias: true, ambientOcclusion: true, anisotropy: 8, lampLights: 6 },
+  low: { name: 'low', targetFps: 30, maxPixelRatio: 1.5, minScale: 0.6, startScale: 0.75, maxScale: 1, cascades: 1, shadowMapSize: 1024, shadowDistance: 35, viewDistance: 250, carDetail: 9, bloom: false, antialias: false, ambientOcclusion: false, anisotropy: 2, lampLights: 0 },
+  medium: { name: 'medium', targetFps: 60, maxPixelRatio: 1, minScale: 0.7, startScale: 1, maxScale: 1, cascades: 3, shadowMapSize: 1024, shadowDistance: 120, viewDistance: 500, carDetail: 22, bloom: true, antialias: true, ambientOcclusion: false, anisotropy: 4, lampLights: 4 },
+  high: { name: 'high', targetFps: 60, maxPixelRatio: 1.5, minScale: 0.7, startScale: 1, maxScale: 1, cascades: 4, shadowMapSize: 2048, shadowDistance: 200, viewDistance: 900, carDetail: 28, bloom: true, antialias: true, ambientOcclusion: true, anisotropy: 8, lampLights: 6 },
 };
 
 export interface DeviceHints {
@@ -70,20 +72,27 @@ export class AdaptiveQuality {
   private slow = 0;
   private good = 0;
   private raiseAfter = 8;
+  private slowestTarget = 0;
 
   constructor(private preset: Preset, private canChangePreset: boolean) {
-    this.scale = preset.maxScale;
+    this.scale = preset.startScale;
   }
 
   setPreset(preset: Preset): void {
     this.preset = preset;
-    this.scale = preset.maxScale;
+    this.scale = preset.startScale;
     this.reset();
     this.raiseAfter = 8;
   }
 
   setCanChangePreset(value: boolean): void {
     this.canChangePreset = value;
+  }
+
+  /** @param fps Highest frame rate the player allows, or 0 for no limit. */
+  limit(fps: number): void {
+    this.slowestTarget = fps ? 1000 / fps : 0;
+    this.reset();
   }
 
   /** Call after pauses or loading, so those frames are not judged. */
@@ -107,7 +116,7 @@ export class AdaptiveQuality {
     this.frames = [];
     this.elapsed = 0;
 
-    const budget = 1000 / this.preset.targetFps;
+    const budget = Math.max(1000 / this.preset.targetFps, this.slowestTarget);
     if (typical > budget * 1.15) {
       this.good = 0;
       if (++this.slow < 2) return null;
@@ -122,9 +131,10 @@ export class AdaptiveQuality {
       return this.canChangePreset && lower ? { preset: lower } : null;
     }
     this.slow = 0;
-    if (++this.good >= this.raiseAfter && this.scale < this.preset.maxScale - 0.01) {
+    const top = typical < budget * 0.6 ? this.preset.maxScale : this.preset.startScale;
+    if (++this.good >= this.raiseAfter && this.scale < top - 0.01) {
       this.good = 0;
-      this.scale = Math.min(this.preset.maxScale, this.scale + 0.05);
+      this.scale = Math.min(top, this.scale + 0.05);
       return { scale: this.scale };
     }
     return null;

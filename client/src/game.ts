@@ -8,6 +8,8 @@ import { platform } from './core/platform.ts';
 import { AdaptiveQuality, pickPreset, PRESETS, readDeviceHints, type PresetName } from './core/quality.ts';
 import { saveSettings, type Settings } from './core/settings.ts';
 import { BackgroundTicker } from './core/ticker.ts';
+import { SpeedTest } from './core/speedTest.ts';
+import { AIM, nearestAim } from './input/aim.ts';
 import { Controls } from './input/controls.ts';
 import { Pad } from './input/gamepad.ts';
 import { ClientRole } from './net/client.ts';
@@ -38,8 +40,6 @@ import { Fleet, type Vehicle } from './vehicles/fleet.ts';
 const VEHICLE_DRAW_DISTANCE = 220;
 /** Moving further than this in one frame means being placed somewhere new, not travelling. */
 const TELEPORT_DISTANCE = 12;
-/** Touch aim help: how far off the crosshair a target may be, in radians, and how fast the view is drawn to it. */
-const ASSIST = { cone: 0.105, range: 45, pull: 5 };
 
 const flat = (p: Flat): Flat => ({ x: p.x, z: p.z });
 
@@ -71,6 +71,9 @@ export class Game {
   private readonly background = new BackgroundTicker(() => this.hiddenFrame());
   private readonly shown = new Vector3(Infinity, 0, 0);
   private hostTest: HostTest | null = null;
+  private speedTest: { test: SpeedTest; back: { x: number; y: number; z: number; facing: number; hours: number; car: number } } | null = null;
+  /** Someone is near the crosshair, so the view turns more finely. */
+  private aimed = false;
   private near = -1;
   private wasInCar = -1;
   private reloading = 0;
@@ -145,10 +148,11 @@ export class Game {
     };
     controls.onLook = (dx, dy) => {
       if (this.fightUi.wheelOpen && !platform.isTouch()) return this.fightUi.pointWheel(dx * 450, dy * 450);
-      const steady = this.online.me.aiming ? 0.6 : 1;
+      const steady = (this.online.me.aiming ? 0.6 : 1) * (this.aimed ? AIM.slow : 1);
       camera.look(dx * steady, dy * steady);
     };
     controls.onWheel = (open) => (open && !this.driving ? this.fightUi.openWheel() : this.fightUi.closeWheel());
+    controls.onPoint = (x, y) => this.fightUi.pointWheel(x, y);
     controls.onCycle = (step) => this.cycleWeapon(step);
     controls.onScores = (show) => (this.scoresShown = show);
     controls.onPassive = () => {
@@ -158,7 +162,10 @@ export class Game {
     };
     this.fightUi.onChoose = (slot) => controls.choose(slot);
     ui.onPassive = (on) => this.setPassive(on);
+    ui.onScores = (show) => (this.scoresShown = show);
     ui.onStart = () => {
+      // Browsers only allow this straight after a tap.
+      if (platform.isTouch() && platform.canFullscreen() && !platform.isInstalled() && !platform.isFullscreen()) void platform.toggleFullscreen().catch(() => undefined);
       this.resume();
       ui.showHelp();
     };
@@ -174,6 +181,11 @@ export class Game {
     };
     ui.onSettings = (key) => this.settingChanged(key);
     ui.get('.host-test').addEventListener('click', () => this.startHostTest());
+    ui.get('.speed-test').addEventListener('click', () => this.startSpeedTest(1));
+    ui.get('.speed-long').addEventListener('click', () => this.startSpeedTest(9));
+    ui.get('.testing').addEventListener('click', () => this.finishSpeedTest(false));
+    controls.scale = ui.scale;
+    this.quality.limit(settings.saveBattery ? 30 : 0);
     this.listen();
   }
 
@@ -225,6 +237,8 @@ export class Game {
   openInvite(): void {
     const code = parseCode(/room=([^&]+)/.exec(location.hash)?.[1] ?? '');
     if (code) this.rooms.invite(code);
+    // From the shortcut on the installed game's icon.
+    else if (new URLSearchParams(location.search).has('friends')) this.ui.get('.boot .with-friends').click();
   }
 
   get job(): Job | undefined {
@@ -252,7 +266,13 @@ export class Game {
     }
     this.waypoint = null;
     this.jobUi.result(r);
-    if (r.end === 'done') this.pad.rumble(0.4, 180);
+    if (r.end === 'done') this.feel(0.4, 180);
+  }
+
+  /** Shakes the gamepad, or the phone when there is none. */
+  private feel(strength: number, ms: number): void {
+    if (this.pad.active) this.pad.rumble(strength, ms);
+    else if (this.settings.vibrate) platform.buzz(ms * Math.min(1, strength + 0.15) * 0.6);
   }
 
   private setPassive(on: boolean): void {
@@ -272,6 +292,7 @@ export class Game {
     void this.audio.unlock();
     this.menuOpen = false;
     this.controls.enabled = true;
+    void platform.keepAwake(true);
     if (!platform.isTouch()) this.controls.lockPointer();
     this.ui.show('play');
     this.run();
@@ -286,6 +307,7 @@ export class Game {
   }
 
   pause(): void {
+    if (this.speedTest) return this.finishSpeedTest(false);
     if (this.menuOpen) return;
     this.menuOpen = true;
     this.controls.enabled = false;
@@ -307,6 +329,7 @@ export class Game {
   private halt(): void {
     this.running = false;
     this.audio.pause();
+    void platform.keepAwake(false);
   }
 
   private roomChanged(): void {
@@ -347,6 +370,50 @@ export class Game {
     if (this.menuOpen) this.halt();
   }
 
+  /** Goes round the city by itself, measuring how fast it is drawn. @param rounds One takes about half a minute. */
+  private startSpeedTest(rounds: number): void {
+    if (this.speedTest || this.hostTest || this.online.room) return;
+    const { me } = this.online, at = this.world.where(me), y = groundHeight(at.z) + 0.2;
+    this.speedTest = { test: new SpeedTest(rounds), back: { x: at.x, y, z: at.z, facing: me.body.state.facing, hours: this.world.hours, car: me.car } };
+    if (me.car >= 0) this.world.exit(me, true);
+    this.resume();
+    this.controls.enabled = false;
+    this.ui.clear(true);
+  }
+
+  /** @param complete False when it was stopped early, so there is nothing to report. */
+  private finishSpeedTest(complete: boolean): void {
+    const { speedTest } = this;
+    if (!speedTest) return;
+    this.speedTest = null;
+    const { back, test } = speedTest, { me } = this.online, canvas = this.view.renderer.domElement;
+    me.body.teleport(back, back.facing);
+    me.combat.health = Math.max(me.combat.health, 1);
+    if (back.car >= 0 && !this.world.driverOf(back.car) && !this.world.cars[back.car]!.gone) this.world.seat(me, back.car);
+    this.setTime(back.hours);
+    this.ui.clear(false);
+    this.ui.testing('');
+    this.pause();
+    if (!complete) return this.ui.testResult('The speed test was stopped.');
+    const { gpu } = readDeviceHints(this.view.renderer.getContext() as WebGL2RenderingContext, false);
+    this.ui.testResult(test.report(this.settings.saveBattery ? 30 : PRESETS[this.presetName].targetFps, `Quality ${this.presetName}, scale ${this.quality.scale.toFixed(2)}`, {
+      gpu, screen: `drawn at ${canvas.width}x${canvas.height}`, browser: navigator.userAgent,
+    }), true);
+  }
+
+  /** Puts the player and the camera where the speed test wants them. */
+  private tour(ms: number): void {
+    const { speedTest: t, online: { me }, camera } = this;
+    if (!t) return;
+    const at = t.test.frame(ms);
+    if (!at) return this.finishSpeedTest(true);
+    me.body.teleport({ x: at.x, y: groundHeight(at.z) + 0.2, z: at.z }, at.yaw + Math.PI);
+    this.world.hours = at.hours;
+    camera.yaw = at.yaw;
+    camera.pitch = -0.08;
+    this.ui.testing(`${at.name}. ${t.test.secondsLeft} seconds left. Tap to stop.`);
+  }
+
   private listen(): void {
     addEventListener('keydown', (e) => {
       if (e.code === 'Escape' && !this.menuOpen) this.pause();
@@ -375,6 +442,8 @@ export class Game {
     });
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) {
+        // The browser lets the screen dim again whenever the page is left.
+        if (this.running) void platform.keepAwake(true);
         this.background.stop();
         this.last = performance.now();
         return;
@@ -387,6 +456,7 @@ export class Game {
     // Tell the room at once, rather than leaving a motionless courier behind.
     addEventListener('pagehide', () => this.online.room?.leave());
     addEventListener('resize', () => {
+      this.controls.scale = this.ui.scale;
       this.quality.reset();
       if (!this.running) this.draw(0, 1);
     });
@@ -411,7 +481,7 @@ export class Game {
       const hit = driving.body.impact;
       if (hit > 2.5) {
         this.audio.play('impact', Math.min(1, hit / 14));
-        this.pad.rumble(hit / 12, 160);
+        this.feel(hit / 12, 160);
       }
       this.near = -1;
       return;
@@ -442,6 +512,8 @@ export class Game {
     requestAnimationFrame(this.frame);
     if (document.hidden) return;
     const ms = Math.max(0, now - this.last);
+    // Skips every other frame on an ordinary screen, and more on faster ones.
+    if (this.settings.saveBattery && ms < 1000 / 30 - 4) return;
     this.last = now;
 
     const change = this.hostTest ? null : this.quality.sample(ms);
@@ -455,8 +527,11 @@ export class Game {
     const dt = Math.min(ms / 1000, 0.1);
     const started = performance.now();
     const alpha = this.clock.advance(dt * this.online.role.rate, () => this.tick(this.controls.read(this.camera.yaw, this.camera.pitch)));
-    if (platform.isTouch() || this.pad.active) this.assist(dt);
+    this.aimed = false;
+    if (this.settings.aimHelp && (platform.isTouch() || this.pad.active)) this.assist(dt);
     if (this.hostTest?.frame(performance.now() - started, ms)) this.finishHostTest();
+    this.tour(ms);
+    if (!this.running) return;
     this.view.setTime(this.world.hours, dt);
 
     const { driving, player } = this;
@@ -483,6 +558,9 @@ export class Game {
   private hud(dt: number): void {
     const { online, driving, fightUi } = this, { me, role } = online;
     const pad = this.pad.active;
+    this.controls.driving = driving !== null;
+    this.ui.get('.arms').classList.toggle('on', fightUi.wheelOpen);
+    this.ui.showScoresButton(online.room !== null, this.scoresShown);
     this.ui.hud(me.combat.knockedOut ? null : this.world.cars[this.near]?.spec.name ?? null, driving ? Math.abs(driving.body.speed) * 3.6 : null, isGun(me.combat.weapon), pad ? 'Y' : 'F');
     this.jobHud(dt, pad ? 'D-pad up' : platform.isTouch() ? '' : 'E');
     fightUi.know(me.combat);
@@ -539,10 +617,10 @@ export class Game {
     this.audio.setPassing(cars.flatMap((c, i) => (i !== me.car && !c.gone && (c.npc || driven.has(i)) ? [{ car: i, at: c.position, speed: c.speed }] : [])));
   }
 
-  /** Draws the view gently towards someone near the crosshair, only while aiming or firing with thumbs. */
+  /** Slows the view near a target and, while aiming or firing, draws it gently there. Only for thumbs. */
   private assist(dt: number): void {
     const { online: { me, role }, camera, world } = this;
-    if (this.menuOpen || me.car >= 0 || !isGun(me.combat.weapon) || !(me.aiming || me.combat.triggerHeld)) return;
+    if (this.menuOpen || me.car >= 0 || !isGun(me.combat.weapon)) return;
     const from = world.muzzleLine(me, camera.yaw);
     const points = combatPlaces().targets.filter((_, i) => (role.targets >>> i) & 1).map((t) => ({ x: t.x, y: t.y + TARGET.y, z: t.z }));
     for (const p of world.players.values()) {
@@ -550,19 +628,13 @@ export class Game {
       const { x, y, z } = p.body.position, c = p.combat;
       if (p !== me && p.car < 0 && !c.knockedOut && !c.passive && !c.protection) points.push({ x, y: y + BODY.height * 0.65, z });
     }
-    let best = ASSIST.cone, turn = 0, lift = 0;
-    for (const p of points) {
-      const x = p.x - from.x, y = p.y - from.y, z = p.z - from.z, far = Math.hypot(x, y, z);
-      if (far > ASSIST.range || far < 1) continue;
-      const dy = wrapAngle(Math.atan2(-x, -z) - camera.yaw), dp = Math.asin(y / far) - camera.pitch, off = Math.hypot(dy, dp);
-      if (off >= best || world.physics.ray(from, { x: x / far, y: y / far, z: z / far }, far, true) < far - 0.3) continue;
-      best = off;
-      turn = dy;
-      lift = dp;
-    }
-    const pull = 1 - Math.exp(-ASSIST.pull * dt);
-    camera.yaw += turn * pull;
-    camera.pitch += lift * pull;
+    const found = nearestAim(from, camera.yaw, camera.pitch, points, (way, far) => world.physics.ray(from, way, far, true) >= far - 0.3);
+    if (!found) return;
+    this.aimed = true;
+    if (!me.aiming && !me.combat.triggerHeld) return;
+    const pull = 1 - Math.exp(-AIM.pull * dt);
+    camera.yaw += found.turn * pull;
+    camera.pitch += found.lift * pull;
   }
 
   /** Shows and plays everything that happened in fights since the last frame. */
@@ -578,7 +650,7 @@ export class Game {
         audio.effect(e.weapon, mine ? null : muzzle, mine ? 0.5 : 0.9, 22);
         if (mine) {
           this.camera.kick(GUNS[e.weapon].kick);
-          this.pad.rumble(e.weapon === 'rifle' ? 0.25 : 0.4, 70);
+          this.feel(e.weapon === 'rifle' ? 0.25 : 0.4, 70);
         }
       }
       if (e.kind === 'strike' && by) {
@@ -611,7 +683,7 @@ export class Game {
     if (e.by === me.id && e.target) this.fightUi.mark(false);
     if (e.target !== me.id) return;
     audio.effect('hurt', null, 0.7);
-    this.pad.rumble(0.7, 140);
+    this.feel(0.7, 140);
     if (!by) return this.fightUi.hurt(e.amount, null);
     const a = world.where(me), b = world.where(by);
     this.fightUi.hurt(e.amount, wrapAngle(this.camera.yaw - Math.atan2(a.x - b.x, a.z - b.z)));
@@ -684,6 +756,12 @@ export class Game {
   private settingChanged(key: keyof Settings): void {
     if (key === 'volume') this.audio.setVolume(this.settings.volume);
     if (key === 'cityVolume') this.audio.setCityVolume(this.settings.cityVolume);
+    if (key === 'buttonSize' || key === 'leftHanded') {
+      this.ui.layout();
+      this.controls.scale = this.ui.scale;
+    }
+    if (key === 'saveBattery') this.quality.limit(this.settings.saveBattery ? 30 : 0);
+    if (key === 'vibrate' && this.settings.vibrate) platform.buzz(60);
     if (key === 'traffic') this.online.setBustle(this.bustle());
     if (key === 'voiceVolume') this.voice.setVolume();
     if (key === 'voiceMode') {

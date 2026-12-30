@@ -193,6 +193,21 @@ test('a browser without WebRTC is told so @smoke', async ({ page }) => {
   await expect(page.getByText('This browser cannot connect to other players.')).toBeVisible();
 });
 
+test('one visit is enough to play solo offline', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 640, height: 400 } }), page = await context.newPage(), problems: string[] = [];
+  await page.goto('/');
+  await expect(page.locator('.offline').first()).not.toHaveAttribute('hidden', /.*/, { timeout: 30_000 });
+  await context.setOffline(true);
+  page.on('pageerror', (e) => problems.push(e.message));
+  page.on('requestfailed', (q) => problems.push(q.url()));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play', exact: true }).click({ timeout: 30_000 });
+  await expect(page.locator('.vitals')).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect(problems.filter((p) => !p.includes('/api/'))).toEqual([]);
+  await context.close();
+});
+
 test('wrong codes explain themselves, and solo play works offline afterwards', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 640, height: 400 } });
   const page = await context.newPage();
@@ -208,7 +223,7 @@ test('wrong codes explain themselves, and solo play works offline afterwards', a
   await context.setOffline(true);
   await page.goto('/');
   await page.getByRole('button', { name: 'Play', exact: true }).click({ timeout: 30_000 });
-  await expect(page.locator('.stats')).toContainText('fps');
+  await expect(page.locator('.vitals')).toBeVisible();
   await context.close();
 });
 

@@ -2,7 +2,7 @@
 
 An open-world driving and courier game for desktop and mobile browsers, set in the fictional district of Port Calder. See [PLAN.md](PLAN.md) for the design and milestones, and [ASSETS.md](ASSETS.md) for asset licences.
 
-**Status:** M6, jobs and a living city: 10 missions, traffic, pedestrians, rivals, a map, sound and gamepad support, on top of voice chat, combat, rooms for up to 8 players and vehicles.
+**Status:** M7, phones and speed: full touch controls, installing and playing offline, cheaper drawing and a built-in speed test, on top of 10 missions, a living city, voice chat, combat and rooms for up to 8 players. Speed on real phones is still to be measured.
 
 **Play it:** https://ashanefernando.github.io/neon-district/ (solo only until it is connected to a server, see [DEPLOY.md](DEPLOY.md))
 
@@ -39,19 +39,27 @@ npm run dev:phone    # also prints an address for phones on the same Wi-Fi
 | Jump | Space | Jump button | A |
 | Start, join or retry a job | E | Start button | D-pad up |
 | Enter or leave a car | F | Drive / Exit button | Y |
-| Accelerate, brake, steer | WASD or arrows | Left thumb | Right trigger, left trigger, left stick |
-| Handbrake | Space | Brake button | A |
+| Accelerate, brake, steer | WASD or arrows | Go and Brake pedals, left thumb steers | Right trigger, left trigger, left stick |
+| Handbrake | Space | Drift button | A |
 | Attack or fire | Left click | Fire button (drag to keep aiming) | Right trigger |
 | Aim | Hold right click | Aim button (toggle) | Left trigger |
 | Kick | V | Kick button | B |
 | Reload | R | Reload button | X |
-| Weapons | Hold Q and point, 1 to 4, or scroll | Weapon button | Hold LB and point, or RB |
-| Scores, in a room | Hold Tab | None yet | Hold Back |
+| Weapons | Hold Q and point, 1 to 4, or scroll | Tap Weapon, or slide from it towards one and let go | Hold LB and point, or RB |
+| Scores, in a room | Hold Tab | Scores button | Hold Back |
 | Passive mode | P, or the menu | Menu | Menu |
 | Chat, in a room | T or Enter | Chat button | None |
 | Talk, with voice on | Hold B. With an open microphone, B mutes and unmutes | Hold Talk, or tap Mute | Hold D-pad down |
 | Who hears you | N, or the menu | Menu | Menu |
 | Menu | Esc | Menu button | Start. In menus: D-pad or stick, A, B |
+
+**Touch settings**, in the menu on phones and tablets: button size, a left-handed layout, vibration, aim help, saving battery at 30 frames per second, and pedals. With pedals off, one thumb steers and accelerates.
+
+## Phones
+
+- **Install:** choose **Install** on the first screen or in the menu, in Chrome and Edge. On an iPhone or iPad, use Safari's Share button, then *Add to Home Screen*.
+- **Offline:** the whole game is saved after the first visit, unless the browser is set to save data. Solo play then works without a connection.
+- **Speed:** Menu, then **Test speed**, shows six hard places in 36 seconds and gives a result to copy. **Test speed for 5 minutes** also shows whether the phone slows down as it warms up. Neither works in a room.
 
 ## Jobs
 

@@ -185,6 +185,11 @@ export class Chunk {
     writeMarkings(detail, data, roads);
     for (const b of data.buildings) writeBuildingDetail(detail, b);
     detail.addTo(this.detail, surfaces, true);
+    // Nothing here ever moves.
+    for (const g of [this.core, this.detail]) {
+      g.updateMatrixWorld(true);
+      g.matrixWorldAutoUpdate = false;
+    }
   }
 
   dispose(): void {

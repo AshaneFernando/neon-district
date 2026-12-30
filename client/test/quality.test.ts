@@ -35,6 +35,20 @@ describe('AdaptiveQuality', () => {
   test('30 fps is fine on low', () => {
     expect(feed(new AdaptiveQuality(PRESETS.low, true), 33.3, 30)).toEqual([]);
   });
+  test('low starts below full sharpness and only rises with speed to spare', () => {
+    const steady = new AdaptiveQuality(PRESETS.low, true), fast = new AdaptiveQuality(PRESETS.low, true);
+    feed(steady, 25, 60);
+    feed(fast, 16.7, 60);
+    expect(steady.scale).toBeCloseTo(PRESETS.low.startScale);
+    expect(fast.scale).toBeCloseTo(1);
+  });
+  test('a frame limit chosen by the player is not mistaken for a slow device', () => {
+    const q = new AdaptiveQuality(PRESETS.high, true);
+    q.limit(30);
+    expect(feed(q, 33.3, 30)).toEqual([]);
+    q.limit(0);
+    expect(feed(q, 33.3, 5).length).toBeGreaterThan(0);
+  });
   test('ignores one stutter and long gaps', () => {
     const q = new AdaptiveQuality(PRESETS.medium, true);
     feed(q, 16.7, 3);

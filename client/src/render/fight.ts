@@ -4,6 +4,7 @@ import {
 } from 'three';
 import { combatPlaces, SAFE_RADIUS, TARGET, type CashDrop, type City, type PickupKind } from '@calder/shared';
 import { weaponModel } from '../player/weapons.ts';
+import { merged } from './merge.ts';
 import { LIMPING, type VehicleBody } from '../physics/vehicleBody.ts';
 
 const PARTICLES = 320;
@@ -28,7 +29,6 @@ function pickupModel(kind: PickupKind): Group {
   const part = (w: number, h: number, d: number, m: MeshStandardMaterial, x = 0, y = 0, z = 0): void => {
     const mesh = new Mesh(new BoxGeometry(w, h, d), m);
     mesh.position.set(x, y, z);
-    mesh.castShadow = true;
     g.add(mesh);
   };
   if (kind === 'armor') {
@@ -43,7 +43,7 @@ function pickupModel(kind: PickupKind): Group {
     part(0.065, 0.2, 0.2, plus);
     part(0.16, 0.05, 0.06, plus, 0, 0.17);
   }
-  return g;
+  return new Group().add(merged(g));
 }
 
 /** Everything seen in a fight that is not a person: things to pick up, targets, bullets, sparks, smoke and safe-zone edges. */
@@ -75,16 +75,17 @@ export class FightView {
       return { root, spin };
     });
     const post = flat(0x5b4a3a, 0.9), white = flat(0xf4ead0), red = flat(0xc8452e);
+    const parts = new Group(), pole = new Mesh(new BoxGeometry(0.07, TARGET.y, 0.07), post);
+    pole.position.y = TARGET.y / 2;
+    parts.add(pole);
+    [[TARGET.radius, white], [0.3, red], [0.18, white], [0.08, red]].forEach(([r, m], i) => {
+      const disc = new Mesh(new CylinderGeometry(r as number, r as number, 0.04, 28).rotateX(Math.PI / 2), m as MeshStandardMaterial);
+      disc.position.set(0, TARGET.y, 0.02 + i * 0.006);
+      parts.add(disc);
+    });
+    const target = merged(parts);
     this.targets = targets.map((t) => {
-      const g = new Group(), pole = new Mesh(new BoxGeometry(0.07, TARGET.y, 0.07), post);
-      pole.position.y = TARGET.y / 2;
-      g.add(pole);
-      [[TARGET.radius, white], [0.3, red], [0.18, white], [0.08, red]].forEach(([r, m], i) => {
-        const disc = new Mesh(new CylinderGeometry(r as number, r as number, 0.04, 28).rotateX(Math.PI / 2), m as MeshStandardMaterial);
-        disc.position.set(0, TARGET.y, 0.02 + i * 0.006);
-        disc.castShadow = i === 0;
-        g.add(disc);
-      });
+      const g = new Group().add(target.clone());
       g.position.set(t.x, t.y, t.z);
       g.rotation.y = t.yaw;
       scene.add(g);

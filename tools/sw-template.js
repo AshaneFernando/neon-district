@@ -43,3 +43,19 @@ self.addEventListener('fetch', (event) => {
     return answer;
   })());
 });
+
+// Once the game has loaded, everything not yet saved is, so that it also works offline after a single visit.
+self.addEventListener('message', (event) => {
+  if (event.data !== 'save') return;
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    for (const path of Object.keys(FILES)) {
+      // The page was saved while installing. The rest is only shown by shops and browsers, or read online.
+      if (/^(index|privacy)\.html$|^screenshots\/|^_/.test(path) || await cache.match(keyFor(path))) continue;
+      const answer = await fetch(root + path, { cache: 'no-cache' });
+      if (answer.status !== 200) return;
+      await cache.put(keyFor(path), answer);
+    }
+    event.source?.postMessage('saved');
+  })().catch(() => undefined));
+});

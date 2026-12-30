@@ -23,8 +23,7 @@ export const VOICE_HTML = `
 
 export const VOICE_HUD = `
 <ul class="voices" aria-hidden="true"></ul>
-<div class="mic-state" role="status" hidden></div>
-<button class="mic touch-only" hidden>Talk</button>`;
+<div class="mic-state" role="status" hidden></div>`;
 
 const TROUBLE: Partial<Record<MicState, string>> = {
   asking: 'Your browser is asking to use the microphone. You can already hear others.',

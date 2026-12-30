@@ -19,6 +19,16 @@ export interface Settings {
   cityVolume: number;
   /** How fast a gamepad's stick turns the view. */
   padSpeed: number;
+  /** On touch screens: pedals under the right thumb, or everything with the left. */
+  pedals: boolean;
+  leftHanded: boolean;
+  /** Size of the on-screen buttons, 1 being normal. */
+  buttonSize: number;
+  /** Help with aiming for thumbs and gamepads. */
+  aimHelp: boolean;
+  vibrate: boolean;
+  /** Draws half as often, which keeps phones cooler. */
+  saveBattery: boolean;
   name: string;
   /** Text and voice chat stay off until the player has answered the age and terms screen. */
   chat: 'ask' | 'on' | 'off' | 'child';
@@ -36,7 +46,7 @@ export interface Settings {
   hostScore: number | null;
 }
 
-const DEFAULTS: Settings = { quality: 'auto', autoPreset: null, sensitivity: 1, invertY: false, volume: 0.7, showStats: true, traffic: 'full', cityVolume: 0.7, padSpeed: 1, name: '', chat: 'ask', terms: 0, voiceMode: 'push', voiceChannel: 'near', voiceVolume: 1, voiceAround: true, micId: '', hostScore: null };
+const DEFAULTS: Settings = { quality: 'auto', autoPreset: null, sensitivity: 1, invertY: false, volume: 0.7, showStats: false, traffic: 'full', cityVolume: 0.7, padSpeed: 1, pedals: true, leftHanded: false, buttonSize: 1, aimHelp: true, vibrate: true, saveBattery: false, name: '', chat: 'ask', terms: 0, voiceMode: 'push', voiceChannel: 'near', voiceVolume: 1, voiceAround: true, micId: '', hostScore: null };
 
 export function loadSettings(): Settings {
   const s = platform.load('settings', DEFAULTS);
@@ -47,6 +57,7 @@ export function loadSettings(): Settings {
   if (!['full', 'light', 'off'].includes(s.traffic)) s.traffic = 'full';
   if (!(s.cityVolume >= 0 && s.cityVolume <= 1)) s.cityVolume = DEFAULTS.cityVolume;
   if (!(s.padSpeed >= 0.2 && s.padSpeed <= 3)) s.padSpeed = 1;
+  if (!(s.buttonSize >= 0.7 && s.buttonSize <= 1.4)) s.buttonSize = 1;
   if (!['ask', 'on', 'off', 'child'].includes(s.chat)) s.chat = 'ask';
   if (s.voiceMode !== 'open') s.voiceMode = 'push';
   if (s.voiceChannel !== 'room') s.voiceChannel = 'near';

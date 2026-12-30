@@ -129,6 +129,7 @@ ${rows.join('\n')}
 | Pickups, practice targets, sparks and smoke | \`client/src/render/fight.ts\` |
 | Weapon icons | \`client/src/ui/fightUi.ts\` |
 | App icons | \`tools/build-icons.mjs\` |
+| Install screenshots, taken from the game | \`client/public/screenshots\` |
 `);
 }
 

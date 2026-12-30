@@ -1,4 +1,5 @@
 import { jobPlaces } from '@calder/shared';
+import { platform } from './core/platform.ts';
 import { loadSettings } from './core/settings.ts';
 import { Game } from './game.ts';
 import { Ui } from './ui/ui.ts';
@@ -16,6 +17,7 @@ try {
   // Lets automated tests read the game. Only present when asked for.
   if (new URLSearchParams(location.search).has('debug')) Object.assign(window, { calder: game, jobPlaces });
   ui.ready();
+  if (import.meta.env.PROD) void platform.saveOffline(() => ui.showOffline()).catch(() => undefined);
   game.openInvite();
 } catch (error) {
   console.error(error);
