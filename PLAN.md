@@ -1,6 +1,6 @@
 # Calder Run: build plan
 
-Status: **M3 built and tested locally; not yet deployed** (needs a Cloudflare account) (browser-only scope approved 2026-12-29).
+Status: **M3 built and deployed to staging, awaiting playtest** (browser-only scope approved 2026-12-29).
 Date: 2026-12-29
 
 *Calder Run* is a working title for an open-world action-driving game set in **Port Calder**, a fictional harbour district. You play a courier who takes timed deliveries and street races for cash. A quick web search found no existing game with either name. That is not a trademark clearance, so do one before launch.

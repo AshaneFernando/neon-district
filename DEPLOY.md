@@ -16,7 +16,8 @@ npm run deploy
 
 - `wrangler login` opens your browser and asks you to approve access.
 - The first deploy may ask you to choose a `workers.dev` name for your account.
-- It creates the staging database and writes its ID into `wrangler.jsonc`. Commit that change. The ID is not a secret.
+- It creates the staging database. Later deploys find it by name.
+- A new `workers.dev` name shows a security error for the first few minutes, until its certificate is ready.
 - The address of the game is printed at the end, such as `https://calder-run-staging.<your-name>.workers.dev`.
 
 Rooms work now for most home networks. Step 2 is what makes them work on strict networks.
