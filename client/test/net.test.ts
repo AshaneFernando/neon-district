@@ -20,7 +20,7 @@ async function room(net = GOOD, guests = 1): Promise<{ sim: NetSim; host: Peer; 
   const all = [host];
   for (let i = 0; i < guests; i++) all.push(await sim.join(i + 2));
   sim.run(1.5);
-  return { sim, host, guest: all[1]!, all, coupe: host.world.cars.length + COUPE };
+  return { sim, host, guest: all[1]!, all, coupe: host.world.city.parking.length + COUPE };
 }
 
 describe.each([['good', GOOD], ['poor', POOR]])('on a %s connection', (_, net) => {
@@ -156,7 +156,7 @@ describe('a dishonest player', () => {
   test('cannot move by sending positions, impersonate anyone, or act before joining', async () => {
     const { sim, host, guest } = await room(GOOD, 2);
     const third = sim.peers[2]!;
-    const fake = encodeSnapshot({ epoch: 1, tick: 1e6, ack: 0, slack: 0, hours: 1, self: { id: 3, car: -1, x: 400, y: 0, z: 0, vx: 0, vy: 0, vz: 0, facing: 0, grounded: true, sinceGrounded: 0, jumpQueued: 0, jumpHeld: false, weapon: 'fists', health: 100, pitch: 0, aiming: false, reloading: false, down: false, knockedOut: false, passive: false, protected: false, combat: createCombat() }, pvp: true, pickups: 0, targets: 0, drops: [], effects: [], fighters: [], players: [], cars: [] });
+    const fake = encodeSnapshot({ epoch: 1, tick: 1e6, ack: 0, slack: 0, hours: 1, self: { id: 3, car: -1, x: 400, y: 0, z: 0, vx: 0, vy: 0, vz: 0, facing: 0, grounded: true, sinceGrounded: 0, jumpQueued: 0, jumpHeld: false, weapon: 'fists', health: 100, pitch: 0, aiming: false, reloading: false, down: false, knockedOut: false, passive: false, protected: false, combat: createCombat() }, pvp: true, pickups: 0, targets: 0, drops: [], effects: [], fighters: [], folk: null, players: [], cars: [] });
     host.role.receive(2, fake);
     third.role.receive(2, fake);
     sim.run(0.3);

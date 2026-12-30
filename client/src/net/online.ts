@@ -1,10 +1,10 @@
-import { cleanName, parseEvent, type Cause, type GameEvent, type InputFrame, type RosterEntry } from '@calder/shared';
+import { cleanName, isRival, parseEvent, type Cause, type GameEvent, type InputFrame, type JobResult, type RosterEntry } from '@calder/shared';
 import type { Player, World } from '../sim/world.ts';
 import { api, ApiError } from './api.ts';
 import { ClientRole } from './client.ts';
 import { HostRole } from './host.ts';
 import type { LinkConditions } from './link.ts';
-import type { Role } from './role.ts';
+import type { Bustle, Role } from './role.ts';
 import { RoomConnection } from './room.ts';
 
 /** With an open link but no news for this long, the host is treated as frozen. */
@@ -32,6 +32,8 @@ export interface OnlineEvents {
   chat: (line: ChatLine) => void;
   /** Someone was knocked out. */
   out: (who: number, by: number, cause: Cause) => void;
+  /** Someone's job ended. */
+  result: (r: JobResult) => void;
   notice: (text: string) => void;
   /** Back to solo play, not by choice. */
   ended: (reason: string) => void;
@@ -51,7 +53,7 @@ export class Online {
   /** Whether players can hurt each other in the next room created here. */
   private wantPvp = true;
 
-  constructor(readonly world: World, me: Player, private readonly events: OnlineEvents, private readonly bad: LinkConditions | null, private fit: number) {
+  constructor(readonly world: World, me: Player, private readonly events: OnlineEvents, private readonly bad: LinkConditions | null, private fit: number, private bustle: Bustle) {
     this.role = this.solo(me);
   }
 
@@ -63,7 +65,7 @@ export class Online {
   }
 
   private solo(me: Player): HostRole {
-    return new HostRole(this.world, me, this.name, 0, () => undefined, { chat: () => undefined, roster: () => undefined, out: this.events.out });
+    return new HostRole(this.world, me, this.name, 0, () => undefined, { chat: () => undefined, roster: () => undefined, out: this.events.out, result: this.events.result }, undefined, undefined, this.bustle);
   }
 
   async create(name: string, pvp = true): Promise<void> {
@@ -123,10 +125,10 @@ export class Online {
     }
     const before = this.role.kind;
     const inRoom = this.role.roster.length > 1;
-    const events = { chat: (from: number, text: string) => this.heard(from, text), roster: () => this.rosterChanged(), out: this.events.out };
+    const events = { chat: (from: number, text: string) => this.heard(from, text), roster: () => this.rosterChanged(), out: this.events.out, result: this.events.result };
     if (host === id) {
       const old = this.role instanceof ClientRole ? this.role.handover() : undefined;
-      const role = new HostRole(this.world, me, this.name, epoch, room.send, events, undefined, old);
+      const role = new HostRole(this.world, me, this.name, epoch, room.send, events, undefined, old, this.bustle);
       this.role = role;
       if (!old) role.setPvp(this.wantPvp);
       for (const p of [...this.world.players.keys()]) if (p !== id && !room.peers.has(p)) role.removeGuest(p);
@@ -178,7 +180,13 @@ export class Online {
   }
 
   nameOf(id: number): string {
+    if (isRival(id)) return 'Rival';
     return id === this.me.id && !this.room ? 'You' : this.names.get(id) ?? 'Courier';
+  }
+
+  setBustle(b: Bustle): void {
+    this.bustle = b;
+    if (this.role instanceof HostRole) this.role.setBustle(b);
   }
 
   setFit(score: number): void {

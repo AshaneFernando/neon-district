@@ -73,7 +73,7 @@ body.touch .help { display: none; }
 .chat:has(form:not([hidden])) li { opacity: 1; }
 .chat b { padding-left: 8px; border-left: 4px solid var(--who); }
 .chat form { display: flex; gap: 8px; }
-body.touch .chat { top: calc(92px + var(--t)); bottom: auto; }
+body.touch .chat { bottom: auto; }
 #ui .talk { position: absolute; top: calc(10px + var(--t)); right: calc(104px + var(--r)); background: #0d1c22b0; }
 
 .vitals { position: absolute; right: calc(24px + var(--r)); bottom: calc(22px + var(--b)); width: 210px; display: grid; gap: 6px; justify-items: end; text-shadow: 0 1px 3px #000a; }
@@ -105,7 +105,7 @@ body.touch .chat { top: calc(92px + var(--t)); bottom: auto; }
 .hurt { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, #0000 55%, #10232acc 100%); box-shadow: inset 0 0 90px #e0632b99; }
 .out { position: absolute; left: 50%; top: 36%; transform: translateX(-50%); display: grid; gap: 4px; justify-items: center; padding: 14px 30px; border-radius: 6px; background: #0d1c22c8; }
 .out strong { font-size: 32px; line-height: 1.1; }
-.feed { position: absolute; top: calc(66px + var(--t)); right: calc(14px + var(--r)); list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; justify-items: end; }
+.feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; justify-items: end; }
 .feed li { display: flex; align-items: center; gap: 8px; padding: 3px 10px; border-radius: 5px; background: #0d1c22a8; }
 .feed b { padding-left: 8px; border-left: 4px solid var(--who); max-width: 26vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 svg { width: 24px; height: 24px; fill: currentColor; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
@@ -159,3 +159,39 @@ h3 { margin: 0; font-size: 19px; }
 #ui .mic { position: absolute; top: calc(10px + var(--t)); right: calc(188px + var(--r)); min-width: 84px; background: #0d1c22b0; touch-action: none; }
 #ui .mic.on { background: var(--sea); color: var(--ink); }
 body.touch .voices { top: auto; bottom: calc(56px + var(--b)); }
+
+.side { position: absolute; top: calc(14px + var(--t)); right: calc(14px + var(--r)); display: grid; gap: 8px; justify-items: end; }
+.map { width: 190px; height: 190px; border-radius: 12px; border: 2px solid #f4ead0cc; background: #1d4a5c; }
+.task { width: 230px; padding: 10px 14px; border-radius: 6px; background: #0d1c22d0; }
+.task strong { font-size: 17px; }
+.task p { margin: 0 0 4px; line-height: 1.25; }
+.task div { display: flex; align-items: baseline; gap: 10px; }
+.task b { font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.task span { font-size: 14px; opacity: .85; font-variant-numeric: tabular-nums; }
+.task.hurry b { color: #ff9a6b; }
+.job-prompt { position: absolute; left: 50%; bottom: calc(22% + 48px); transform: translateX(-50%); padding: 8px 16px; border-radius: 6px; background: #0d1c22d0; width: max-content; max-width: min(560px, 60vw); text-align: center; }
+.count { position: absolute; left: 50%; top: 24%; transform: translateX(-50%); font-size: 110px; line-height: 1; font-weight: 700; text-shadow: 0 4px 14px #0009; font-variant-numeric: tabular-nums; }
+.banner { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); display: grid; gap: 2px; justify-items: center; padding: 14px 30px; border-radius: 6px; background: #0d1c22d8; text-align: center; animation: banner .35s ease-out; }
+.banner strong { font-size: 32px; line-height: 1.15; color: #ffd48a; }
+@keyframes banner { from { opacity: 0; transform: translate(-50%, -14px); } }
+.jobs { display: grid; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid #ffffff2a; }
+.jobs summary { font-size: 19px; font-weight: 700; min-height: 34px; cursor: pointer; pointer-events: auto; }
+#ui .jobs ul { list-style: none; padding: 0; margin-top: 8px; display: grid; gap: 8px; }
+.jobs li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.jobs li small { display: block; opacity: .8; }
+#ui .jobs li button { min-height: 40px; padding: 0 12px; flex: none; }
+#ui .job { position: absolute; left: 50%; bottom: calc(112px + var(--b)); transform: translateX(-50%); min-width: 110px; background: #e0632be0; font-weight: 700; touch-action: none; }
+body.touch .side { right: auto; left: calc(12px + var(--l)); top: calc(10px + var(--t)); grid-auto-flow: column; justify-items: start; align-items: start; }
+body.touch .map { width: 112px; height: 112px; }
+body.touch .task { width: 200px; padding: 6px 10px; font-size: 14px; }
+body.touch .task strong { font-size: 15px; }
+body.touch .task b { font-size: 21px; }
+body.touch .feed { position: absolute; top: calc(66px + var(--t)); right: calc(14px + var(--r)); }
+body.touch .job-prompt { bottom: calc(168px + var(--b)); font-size: 14px; max-width: 42vw; padding: 5px 12px; }
+body.touch .count { font-size: 72px; top: 20%; }
+body.touch .banner { top: 26%; padding: 8px 20px; }
+body.touch .banner strong { font-size: 24px; }
+body.touch .stats { top: calc(128px + var(--t)); font-size: 10px; }
+body.touch .chat { top: calc(190px + var(--t)); }
+@media (max-height: 560px) { body:not(.touch) .map { width: 140px; height: 140px; } }
+@media (prefers-reduced-motion: reduce) { .banner { animation: none; } }

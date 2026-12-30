@@ -29,7 +29,7 @@ async function open(page: Page, quality = 'low'): Promise<string[]> {
 }
 const player = (page: Page) => page.evaluate(() => ({ ...window.calder.player.position, grounded: window.calder.player.state.grounded, clip: window.calder.avatar.clip, speed: Math.hypot(window.calder.player.state.vx, window.calder.player.state.vz) }));
 const car = (page: Page) => page.evaluate(() => { const b = window.calder.driving?.body; return b ? { ...b.position, speed: b.speed, name: b.spec.name } : null; });
-const besideCar = (page: Page) => page.evaluate(() => { const p = window.calder.fleet.vehicles.at(-3)!.body.position; window.calder.player.teleport({ x: p.x, y: 0.2, z: p.z - 1.7 }, 0); });
+const besideCar = (page: Page) => page.evaluate(() => { const w = window.calder.world, p = w.cars[w.city.parking.length - 3]!.position; window.calder.player.teleport({ x: p.x, y: 0.2, z: p.z - 1.7 }, 0); });
 
 test('walks, jumps, pauses, then drives a car and gets out @smoke', async ({ page }) => {
   const problems = await open(page);

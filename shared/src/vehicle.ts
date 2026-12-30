@@ -39,3 +39,8 @@ export const dragForce = (spec: VehicleSpec, speed: number): number => {
   const atTop = Math.min(spec.force, spec.power / spec.topSpeed);
   return -Math.sign(speed) * atTop * (speed / spec.topSpeed) ** 2;
 };
+
+/** Cars kept in reserve for traffic and races, after the parked ones. Everyone must agree on this list. */
+export const SPARE_CARS: readonly { kind: VehicleKind; tint: number }[] = Array.from({ length: 20 }, (_, i) => ({
+  kind: (['hatchback', 'coupe', 'hatchback', 'van', 'coupe'] as const)[i % 5]!, tint: [0xc8452e, 0x2f6f8f, 0xe8e4da, 0x2b2f33, 0xd8a531, 0x4d7a57, 0x8a8f94][(i * 3) % 7]!,
+}));

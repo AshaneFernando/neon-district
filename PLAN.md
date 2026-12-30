@@ -1,6 +1,6 @@
 # Calder Run: build plan
 
-Status: **M4 built, awaiting playtest** (browser-only scope approved 2026-12-29).
+Status: **M6 built, awaiting playtest** (browser-only scope approved 2026-12-29).
 Date: 2026-12-29
 
 *Calder Run* is a working title for an open-world action-driving game set in **Port Calder**, a fictional harbour district. You play a courier who takes timed deliveries and street races for cash. A quick web search found no existing game with either name. That is not a trademark clearance, so do one before launch.
@@ -195,6 +195,8 @@ The host sends a compact recovery state to all peers every 2 seconds: scores, ca
 
 **AI:** traffic follows the lane graph with junction rules, braking and stuck recovery. Pedestrians walk paths, avoid cars and flee danger. Armed rival couriers provide combat against AI. The host simulates AI only near players, about 24 vehicles and 40 pedestrians at most, scaled down when a phone hosts.
 
+**As built in M6:** a desktop host runs up to 20 cars and 40 pedestrians, Low graphics 15 and 26, and a phone 12 and 20. The host can halve this or turn it off in the menu. On the test laptop (Intel Arc graphics, Medium) the built-in hosting check gives 60 fps, 1.3 ms of simulation per frame and 0.59 Mbps upload with 8 simulated players.
+
 **Missions:** a data-driven system with at least 6 deliveries and 4 races. Deliveries vary by time limit, fragile cargo and rival interference. Races use checkpoints and support multiple players.
 
 **Combat starting values** (tuned in playtests):
@@ -237,6 +239,8 @@ Known risk: browser echo cancellation can be weaker when voice is played through
 | View distance | 250 m | 500 m | 900 m |
 | Draw calls | under 150 | under 400 | under 800 |
 | Triangles | under 200k | under 700k | under 1.5M |
+
+**Measured in M6, with traffic and people:** High stays under 800 draw calls and 1.5M triangles, and an automated test checks this. Low is still over its budget in busy streets, at 115 to 192 draw calls and 227k to 279k triangles. Bringing it down is part of M7.
 
 Preset choice uses device hints and a short GPU test on first launch, then adjusts if frame time drifts. Players can override it.
 

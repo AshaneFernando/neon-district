@@ -11,6 +11,8 @@ export interface Preset {
   shadowMapSize: number;
   shadowDistance: number;
   viewDistance: number;
+  /** Cars closer than this are drawn with every part. */
+  carDetail: number;
   bloom: boolean;
   antialias: boolean;
   ambientOcclusion: boolean;
@@ -20,9 +22,9 @@ export interface Preset {
 }
 
 export const PRESETS: Record<PresetName, Preset> = {
-  low: { name: 'low', targetFps: 30, maxPixelRatio: 1.5, minScale: 0.6, maxScale: 0.75, cascades: 1, shadowMapSize: 1024, shadowDistance: 35, viewDistance: 250, bloom: false, antialias: false, ambientOcclusion: false, anisotropy: 2, lampLights: 0 },
-  medium: { name: 'medium', targetFps: 60, maxPixelRatio: 1, minScale: 0.7, maxScale: 1, cascades: 3, shadowMapSize: 1024, shadowDistance: 120, viewDistance: 500, bloom: true, antialias: true, ambientOcclusion: false, anisotropy: 4, lampLights: 4 },
-  high: { name: 'high', targetFps: 60, maxPixelRatio: 1.5, minScale: 0.7, maxScale: 1, cascades: 4, shadowMapSize: 2048, shadowDistance: 200, viewDistance: 900, bloom: true, antialias: true, ambientOcclusion: true, anisotropy: 8, lampLights: 6 },
+  low: { name: 'low', targetFps: 30, maxPixelRatio: 1.5, minScale: 0.6, maxScale: 0.75, cascades: 1, shadowMapSize: 1024, shadowDistance: 35, viewDistance: 250, carDetail: 14, bloom: false, antialias: false, ambientOcclusion: false, anisotropy: 2, lampLights: 0 },
+  medium: { name: 'medium', targetFps: 60, maxPixelRatio: 1, minScale: 0.7, maxScale: 1, cascades: 3, shadowMapSize: 1024, shadowDistance: 120, viewDistance: 500, carDetail: 22, bloom: true, antialias: true, ambientOcclusion: false, anisotropy: 4, lampLights: 4 },
+  high: { name: 'high', targetFps: 60, maxPixelRatio: 1.5, minScale: 0.7, maxScale: 1, cascades: 4, shadowMapSize: 2048, shadowDistance: 200, viewDistance: 900, carDetail: 28, bloom: true, antialias: true, ambientOcclusion: true, anisotropy: 8, lampLights: 6 },
 };
 
 export interface DeviceHints {

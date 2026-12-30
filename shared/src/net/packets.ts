@@ -1,10 +1,12 @@
 import { sanitizeInput, type InputFrame } from '../input.ts';
 import { createCombat, type CombatState } from '../combat/state.ts';
 import { STRIKE_NAMES, WEAPONS, type WeaponName } from '../combat/weapons.ts';
+import { wrapAngle } from '../locomotion.ts';
+import { MAX_RIVALS } from '../missions.ts';
 import { ByteReader, ByteWriter, type Rotation } from './bytes.ts';
 
 /** Raise this when any message changes shape. Rooms refuse players on another version. */
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 export const MAX_PLAYERS = 8;
 /** Simulation ticks between snapshots (20 Hz) and between input packets (30 Hz). */
 export const SNAPSHOT_EVERY = 3;
@@ -32,7 +34,7 @@ export interface PlayerState {
 }
 /** The receiving player's own state, at full precision so prediction can continue from it. */
 export interface SelfState extends PlayerState { sinceGrounded: number; jumpQueued: number; jumpHeld: boolean; combat: CombatState }
-export const FX = ['shot', 'strike', 'hurt', 'target', 'pickup'] as const;
+export const FX = ['shot', 'strike', 'hurt', 'target', 'pickup', 'honk'] as const;
 /** Something brief that everyone should see or hear. It never changes the game state by itself. */
 export interface Effect {
   n: number;
@@ -58,7 +60,13 @@ export interface CarState extends Rotation {
   awake: boolean;
   /** 0 is wrecked, 1 is as new. */
   health: number;
+  /** Driven by the city's own traffic. */
+  npc: boolean;
 }
+export const FOLK_STATES = ['walk', 'wait', 'run', 'down'] as const;
+/** Someone out for a walk. Who they are follows from their number, and their height from the ground. */
+export interface Folk { n: number; x: number; z: number; facing: number; speed: number; state: (typeof FOLK_STATES)[number] }
+export const MAX_FOLK = 40;
 export interface Snapshot {
   epoch: number;
   tick: number;
@@ -77,6 +85,8 @@ export interface Snapshot {
   fighters: { id: number; combat: CombatState }[];
   self: SelfState | null;
   players: PlayerState[];
+  /** People near the receiver, or null when this packet says nothing about them. */
+  folk: Folk[] | null;
   cars: CarState[];
 }
 export interface InputPacket {
@@ -184,15 +194,24 @@ const readList = <T>(r: ByteReader, read: (r: ByteReader) => T): T[] => Array.fr
 
 export const CAR_BYTES = 28;
 function writeCar(w: ByteWriter, c: CarState): void {
-  w.u8(c.i).u8((c.braking ? 1 : 0) | (c.awake ? 2 : 0)).metres(c.px).metres(c.py).metres(c.pz).rotation(c)
+  w.u8(c.i).u8((c.braking ? 1 : 0) | (c.awake ? 2 : 0) | (c.npc ? 4 : 0)).metres(c.px).metres(c.py).metres(c.pz).rotation(c)
     .speed(c.vx).speed(c.vy).speed(c.vz).i8(Math.round(Math.max(-1, Math.min(1, c.steer)) * 127));
   for (const v of [c.wx, c.wy, c.wz]) w.i8(Math.round(Math.max(-12.7, Math.min(12.7, v)) * 10));
   w.u8(Math.round(Math.max(0, Math.min(1, c.health)) * 255));
 }
 function readCar(r: ByteReader): CarState {
   const i = r.u8(), f = r.u8(), px = r.metres(), py = r.metres(), pz = r.metres(), q = r.rotation();
-  const car = { i, braking: !!(f & 1), awake: !!(f & 2), px, py, pz, ...q, vx: r.speed(), vy: r.speed(), vz: r.speed(), steer: r.i8() / 127, wx: r.i8() / 10, wy: r.i8() / 10, wz: r.i8() / 10, health: r.u8() / 255 };
+  const car = { i, braking: !!(f & 1), awake: !!(f & 2), npc: !!(f & 4), px, py, pz, ...q, vx: r.speed(), vy: r.speed(), vz: r.speed(), steer: r.i8() / 127, wx: r.i8() / 10, wy: r.i8() / 10, wz: r.i8() / 10, health: r.u8() / 255 };
   return car;
+}
+
+const NO_FOLK = 255;
+function writeFolk(w: ByteWriter, f: Folk): void {
+  w.u8(f.n).metres(f.x).metres(f.z).i8(Math.round((wrapAngle(f.facing) / Math.PI) * 127)).u8(FOLK_STATES.indexOf(f.state) | (Math.min(63, Math.round(f.speed * 8)) << 2));
+}
+function readFolk(r: ByteReader): Folk {
+  const n = r.u8(), x = r.metres(), z = r.metres(), facing = (r.i8() / 127) * Math.PI, s = r.u8();
+  return { n, x, z, facing, speed: (s >> 2) / 8, state: FOLK_STATES[s & 3]! };
 }
 
 /** @param s Cars that do not fit are dropped from the end, so put the important ones first. */
@@ -205,6 +224,8 @@ export function encodeSnapshot(s: Snapshot, limit = SNAPSHOT_LIMIT, type: number
   writeList(w, s.drops.slice(-MAX_DROPS), (d) => w.u8(d.id).u16(d.amount).metres(d.x).metres(d.y).metres(d.z));
   writeList(w, s.effects.slice(-MAX_EFFECTS), (e) => writeEffect(w, e));
   writeList(w, s.fighters, (f) => writeCombat(w.u8(f.id), f.combat));
+  if (s.folk) writeList(w, s.folk.slice(0, MAX_FOLK), (f) => writeFolk(w, f));
+  else w.u8(NO_FOLK);
   const room = Math.max(0, Math.floor((limit - w.length - 1) / CAR_BYTES));
   const cars = s.cars.slice(0, Math.min(255, room));
   w.u8(cars.length);
@@ -232,9 +253,12 @@ export function decodePacket(bytes: ArrayBuffer): Packet | null {
     const drops = readList(r, () => ({ id: r.u8(), amount: r.u16(), x: r.metres(), y: r.metres(), z: r.metres() }));
     const effects = readList(r, readEffect);
     const fighters = readList(r, () => ({ id: r.u8(), combat: readCombat(r) }));
+    const crowd = r.u8();
+    if (crowd !== NO_FOLK && crowd > MAX_FOLK) return null;
+    const folk = crowd === NO_FOLK ? null : Array.from({ length: crowd }, () => readFolk(r));
     const cars = readList(r, readCar);
-    if (r.left !== 0 || players.length > MAX_PLAYERS) return null;
-    return { type: type === PACKET.world ? 'world' : 'snapshot', data: { ...head, pvp: !!(flags & 2), pickups, targets, self, players, drops, effects, fighters, cars } };
+    if (r.left !== 0 || players.length > MAX_PLAYERS + MAX_RIVALS) return null;
+    return { type: type === PACKET.world ? 'world' : 'snapshot', data: { ...head, pvp: !!(flags & 2), pickups, targets, self, players, drops, effects, fighters, folk, cars } };
   } catch (error) {
     if (error instanceof RangeError) return null;
     throw error;

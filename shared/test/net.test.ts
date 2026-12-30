@@ -5,10 +5,10 @@ import {
 } from '../src/index.ts';
 
 const player = (id: number): PlayerState => ({ id, car: -1, x: 123.456, y: 34.2, z: -511.9, vx: 3.5, vy: -2, vz: 0.25, facing: -2.1, grounded: true, weapon: 'rifle', health: 63, pitch: -0.5, aiming: true, reloading: false, down: true, knockedOut: false, passive: true, protected: false });
-const car = (i: number): CarState => ({ i, px: -400.123, py: 0.62, pz: 399.9, x: 0.1, y: -0.7, z: 0.05, w: 0.705, vx: 50, vy: -1, vz: -20, wx: 0.1, wy: 2.5, wz: -0.3, steer: -0.4, braking: true, awake: true, health: 0.4 });
+const car = (i: number): CarState => ({ i, px: -400.123, py: 0.62, pz: 399.9, x: 0.1, y: -0.7, z: 0.05, w: 0.705, vx: 50, vy: -1, vz: -20, wx: 0.1, wy: 2.5, wz: -0.3, steer: -0.4, braking: true, awake: true, health: 0.4, npc: true });
 const fight = { ...createCombat(), health: 41.5, armor: 12.25, weapon: 'pistol' as const, passive: true, strike: 'kick' as const, strikeIn: 7, calm: 60_000, cash: 123_456 };
 const effect = { n: 65_535, kind: 'hurt' as const, by: 2, target: 3, weapon: 'bat' as const, strike: 2, amount: 25, x: 1, y: 2, z: 3 };
-const snapshot = (over: Partial<Snapshot> = {}): Snapshot => ({ epoch: 3, tick: 99_999, ack: 4321, slack: 2, hours: 21.5, self: { ...player(1), sinceGrounded: Infinity, jumpQueued: 0.1, jumpHeld: true, combat: fight }, players: [player(2), player(3)], cars: [car(0), car(41)], pvp: true, pickups: 0xf0000001, targets: 0b101, drops: [{ id: 9, amount: 400, x: 5, y: 6, z: 7 }], effects: [effect], fighters: [{ id: 2, combat: fight }], ...over });
+const snapshot = (over: Partial<Snapshot> = {}): Snapshot => ({ epoch: 3, tick: 99_999, ack: 4321, slack: 2, hours: 21.5, self: { ...player(1), sinceGrounded: Infinity, jumpQueued: 0.1, jumpHeld: true, combat: fight }, players: [player(2), player(3)], cars: [car(0), car(41)], pvp: true, pickups: 0xf0000001, targets: 0b101, drops: [{ id: 9, amount: 400, x: 5, y: 6, z: 7 }], effects: [effect], fighters: [{ id: 2, combat: fight }], folk: null, ...over });
 
 describe('binary packets', () => {
   test('a snapshot survives the trip within its rounding', () => {

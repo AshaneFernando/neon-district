@@ -1,13 +1,13 @@
-import { emptyInput, generateCity, TICK_RATE, type InputFrame, type RosterEntry } from '@calder/shared';
+import { emptyInput, generateCity, TICK_RATE, type InputFrame, type JobResult, type RosterEntry } from '@calder/shared';
 import { addCityColliders } from '../src/city/cityView.ts';
 import { ClientRole } from '../src/net/client.ts';
 import { HostRole } from '../src/net/host.ts';
-import type { Role, Send } from '../src/net/role.ts';
+import type { Bustle, Role, Send } from '../src/net/role.ts';
 import { Physics } from '../src/physics/physics.ts';
 import { World } from '../src/sim/world.ts';
 
 export interface Conditions { /** One way, in milliseconds. */ delay: number; jitter: number; loss: number }
-export interface Peer { id: number; world: World; role: Role; input: Partial<InputFrame>; chat: [number, string][]; out: [number, number, string][]; online: boolean; owed: number; /** Called after every simulated tick of this player. */ watch?: () => void }
+export interface Peer { id: number; world: World; role: Role; input: Partial<InputFrame>; chat: [number, string][]; out: [number, number, string][]; results: JobResult[]; online: boolean; owed: number; /** Called after every simulated tick of this player. */ watch?: () => void }
 
 /** A room in one process: every player has their own complete world, joined by an imaginary network. */
 export class NetSim {
@@ -52,14 +52,14 @@ export class NetSim {
   }
 
   private callbacks(peer: () => Peer) {
-    return { chat: (from: number, text: string) => void peer().chat.push([from, text]), roster: () => undefined, out: (...o: [number, number, string]) => void peer().out.push(o) };
+    return { chat: (from: number, text: string) => void peer().chat.push([from, text]), roster: () => undefined, out: (...o: [number, number, string]) => void peer().out.push(o), result: (r: JobResult) => void peer().results.push(r) };
   }
 
-  async host(): Promise<Peer> {
+  async host(bustle?: Bustle): Promise<Peer> {
     const world = await NetSim.world();
     const me = world.add(1, false);
-    const peer: Peer = { id: 1, world, role: null as never, input: {}, chat: [], out: [], online: true, owed: 0 };
-    peer.role = new HostRole(world, me, 'Host', 1, this.sender(1), this.callbacks(() => peer), () => this.now);
+    const peer: Peer = { id: 1, world, role: null as never, input: {}, chat: [], out: [], results: [], online: true, owed: 0 };
+    peer.role = new HostRole(world, me, 'Host', 1, this.sender(1), this.callbacks(() => peer), () => this.now, undefined, bustle);
     this.peers.push(peer);
     return peer;
   }
@@ -67,7 +67,7 @@ export class NetSim {
   async join(id: number, epoch = 1): Promise<Peer> {
     const world = await NetSim.world();
     const me = world.add(id, false);
-    const peer: Peer = { id, world, role: null as never, input: {}, chat: [], out: [], online: true, owed: 0 };
+    const peer: Peer = { id, world, role: null as never, input: {}, chat: [], out: [], results: [], online: true, owed: 0 };
     const role = new ClientRole(world, me, `P${id}`, 1, epoch, this.sender(id), this.callbacks(() => peer), () => this.now);
     peer.role = role;
     this.peers.push(peer);
@@ -75,9 +75,9 @@ export class NetSim {
     return peer;
   }
 
-  promote(peer: Peer, epoch: number): void {
+  promote(peer: Peer, epoch: number, bustle?: Bustle): void {
     const old = (peer.role as ClientRole).handover();
-    peer.role = new HostRole(peer.world, peer.role.me, `P${peer.id}`, epoch, this.sender(peer.id), this.callbacks(() => peer), () => this.now, old);
+    peer.role = new HostRole(peer.world, peer.role.me, `P${peer.id}`, epoch, this.sender(peer.id), this.callbacks(() => peer), () => this.now, old, bustle);
   }
   follow(peer: Peer, host: number, epoch: number): void {
     const role = new ClientRole(peer.world, peer.role.me, `P${peer.id}`, host, epoch, this.sender(peer.id), this.callbacks(() => peer), () => this.now);

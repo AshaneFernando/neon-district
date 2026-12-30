@@ -55,6 +55,13 @@ export const platform = {
     if (audioSession) audioSession.type = on ? 'play-and-record' : 'auto';
   },
 
+  /** The first connected gamepad with a layout the browser understands. */
+  gamepad: (): Gamepad | null => navigator.getGamepads?.().find((p) => p?.connected && p.mapping === 'standard') ?? null,
+  rumble(strength: number, ms: number): void {
+    const motor = (platform.gamepad() as (Gamepad & { vibrationActuator?: { playEffect?: (type: string, o: object) => Promise<unknown> } }) | null)?.vibrationActuator;
+    void motor?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: Math.min(1, strength), weakMagnitude: Math.min(1, strength * 0.7) }).catch(() => undefined);
+  },
+
   canFullscreen: (): boolean => document.fullscreenEnabled === true,
   isFullscreen: (): boolean => document.fullscreenElement !== null,
 

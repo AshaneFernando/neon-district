@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import {
-  BODY, combatPlaces, emptyInput, FixedClock, GUNS, isGun, owns, parseCode, STRIKE_NAMES, TARGET, TICK_DT, WEAPONS, wrapAngle, type Effect, type InputFrame,
+  BODY, combatPlaces, emptyInput, FixedClock, groundHeight, GUNS, inJob, isGun, isRival, jobPlaces, MISSIONS, nearestRoad, route, type Flat, type Job, type JobResult, owns, parseCode, streets, STRIKE_NAMES, TARGET, TICK_DT, WEAPONS, wrapAngle, type Effect, type InputFrame,
 } from '@calder/shared';
 import { GameAudio } from './audio/audio.ts';
 import { addCityColliders, CityView } from './city/cityView.ts';
@@ -9,21 +9,27 @@ import { AdaptiveQuality, pickPreset, PRESETS, readDeviceHints, type PresetName 
 import { saveSettings, type Settings } from './core/settings.ts';
 import { BackgroundTicker } from './core/ticker.ts';
 import { Controls } from './input/controls.ts';
+import { Pad } from './input/gamepad.ts';
 import { ClientRole } from './net/client.ts';
 import { HostTest } from './net/hostTest.ts';
 import type { LinkConditions } from './net/link.ts';
 import { Online } from './net/online.ts';
 import { Physics, type CharacterBody } from './physics/physics.ts';
-import { loadCourier } from './player/avatar.ts';
+import { loadCourier, loadCrowd } from './player/avatar.ts';
 import { FollowCamera } from './player/camera.ts';
-import { Crowd } from './player/crowd.ts';
+import { Crowd, tintFor } from './player/crowd.ts';
 import { DAY_SECONDS } from './render/daylight.ts';
 import { loadSurfaces, setAnisotropy, setWindowLight, type Surfaces } from './render/surfaces.ts';
 import { FightView } from './render/fight.ts';
+import { Markers } from './render/markers.ts';
+import { PeopleView } from './render/people.ts';
 import { View } from './render/view.ts';
-import { inSafeZone } from './net/role.ts';
+import { inSafeZone, type Bustle } from './net/role.ts';
+import { goalOf, standings, startNear } from './sim/jobs.ts';
 import { World } from './sim/world.ts';
 import { FightUi, PASSIVE_REFUSED } from './ui/fightUi.ts';
+import { JobUi } from './ui/jobUi.ts';
+import { Minimap } from './ui/minimap.ts';
 import { RoomUi } from './ui/roomUi.ts';
 import type { Ui } from './ui/ui.ts';
 import { Voice } from './voice/voice.ts';
@@ -35,6 +41,8 @@ const TELEPORT_DISTANCE = 12;
 /** Touch aim help: how far off the crosshair a target may be, in radians, and how fast the view is drawn to it. */
 const ASSIST = { cone: 0.105, range: 45, pull: 5 };
 
+const flat = (p: Flat): Flat => ({ x: p.x, z: p.z });
+
 export class Game {
   /** True while the simulation is advancing. In a room it keeps going behind the menu. */
   running = false;
@@ -44,6 +52,16 @@ export class Game {
   readonly rooms: RoomUi;
   readonly fights: FightView;
   readonly fightUi: FightUi;
+  readonly pad: Pad;
+  private readonly jobUi: JobUi;
+  private readonly map: Minimap;
+  private readonly markers: Markers;
+  /** Start of a job chosen from the menu. */
+  private waypoint: Flat | null = null;
+  private route: Flat[] = [];
+  private routeLength = 0;
+  private routeAt = 0;
+  private passed = 0;
   private scoresShown = false;
   private menuOpen = true;
   private readonly crowd: Crowd;
@@ -64,7 +82,7 @@ export class Game {
 
   private constructor(
     private readonly ui: Ui, private readonly settings: Settings, readonly view: View, private readonly surfaces: Surfaces,
-    readonly world: World, readonly city: CityView, readonly fleet: Fleet, crowd: (w: World, f: Fleet) => Crowd,
+    readonly world: World, readonly city: CityView, readonly fleet: Fleet, crowd: (w: World, f: Fleet) => Crowd, readonly people: PeopleView,
     readonly camera: FollowCamera, private readonly controls: Controls, private readonly guess: PresetName, bad: LinkConditions | null,
   ) {
     this.presetName = settings.quality === 'auto' ? settings.autoPreset ?? guess : settings.quality;
@@ -81,9 +99,10 @@ export class Game {
         if (by === this.online.me.id) this.fightUi.mark(true);
         if (who === this.online.me.id) this.audio.effect('out', null, 0.7);
       },
+      result: (r) => this.jobEnded(r),
       notice: (text) => this.rooms.notice(text),
       ended: (reason) => this.rooms.notice(reason),
-    }, bad, settings.hostScore ?? (platform.isTouch() ? 25 : 60));
+    }, bad, settings.hostScore ?? (platform.isTouch() ? 25 : 60), this.bustle());
     this.voice = new Voice(this.online, settings, this.audio, { changed: () => this.rooms.refresh(), notice: (text) => this.rooms.notice(text) });
     this.crowd.speaking = this.voice.speaking;
     this.rooms = new RoomUi(ui, settings, this.online, this.voice, {
@@ -96,9 +115,34 @@ export class Game {
     });
     this.fights = new FightView(view.scene, city.city);
     this.fightUi = new FightUi(ui);
+    this.jobUi = new JobUi(ui);
+    this.map = new Minimap(ui.get('.map') as HTMLCanvasElement);
+    this.markers = new Markers(view.scene);
+    this.pad = new Pad(controls, settings, {
+      driving: () => this.driving !== null,
+      look: (dx, dy) => controls.onLook(dx, dy),
+      wheel: (open) => controls.onWheel(open),
+      point: (x, y) => this.fightUi.pointWheel(x, y),
+      menu: () => this.pause(),
+      resume: () => (ui.get('.boot').hidden ? this.resume() : ui.get('.start').click()),
+      job: () => this.jobKey(),
+      talk: (on) => { if (this.online.room && this.voice.on) this.voice.hold(on && !this.menuOpen); },
+    });
     this.applyPreset(this.presetName);
     this.setTime(world.hours);
     this.audio.setVolume(settings.volume);
+    this.audio.setCityVolume(settings.cityVolume);
+    controls.onJob = () => this.jobKey();
+    this.jobUi.onSound = (s) => this.audio.effect(s, null, 0.7);
+    this.jobUi.onGiveUp = () => {
+      this.online.role.quitJob();
+      this.resume();
+    };
+    this.jobUi.onFind = (n) => {
+      this.waypoint = jobPlaces()[n]!.start;
+      this.routeAt = 0;
+      this.resume();
+    };
     controls.onLook = (dx, dy) => {
       if (this.fightUi.wheelOpen && !platform.isTouch()) return this.fightUi.pointWheel(dx * 450, dy * 450);
       const steady = this.online.me.aiming ? 0.6 : 1;
@@ -148,11 +192,11 @@ export class Game {
     let done = 0;
     const track = async <T>(job: Promise<T>): Promise<T> => {
       const value = await job;
-      ui.progress(++done / 5);
+      ui.progress(++done / 6);
       return value;
     };
-    const [physics, view, surfaces, courier] = await Promise.all([
-      track(Physics.create()), track(View.create(renderer)), track(loadSurfaces(renderer)), track(loadCourier()),
+    const [physics, view, surfaces, courier, light] = await Promise.all([
+      track(Physics.create()), track(View.create(renderer)), track(loadSurfaces(renderer)), track(loadCourier()), track(loadCrowd()),
     ]);
     const city = new CityView(view.scene, surfaces);
     addCityColliders(physics, city.city);
@@ -168,7 +212,7 @@ export class Game {
     // A pretend bad network, for testing only: ?debug&lag=75&jitter=20&loss=3
     const q = new URLSearchParams(location.search);
     const bad = q.has('debug') && q.has('lag') ? { delayMs: Number(q.get('lag')), jitterMs: Number(q.get('jitter') ?? 0), loss: Number(q.get('loss') ?? 0) / 100 } : null;
-    const game = new Game(ui, settings, view, surfaces, world, city, fleet, (w, f) => new Crowd(view.scene, courier, w, f, (o) => view.prepare(o)), camera, controls, guess, bad);
+    const game = new Game(ui, settings, view, surfaces, world, city, fleet, (w, f) => new Crowd(view.scene, courier, w, f, (o) => view.prepare(o)), new PeopleView(view.scene, light, courier), camera, controls, guess, bad);
     game.fights.warm(new Vector3(spawn.x, spawn.y + 1, spawn.z));
     game.draw(0, 1);
     await track(view.compile());
@@ -181,6 +225,34 @@ export class Game {
   openInvite(): void {
     const code = parseCode(/room=([^&]+)/.exec(location.hash)?.[1] ?? '');
     if (code) this.rooms.invite(code);
+  }
+
+  get job(): Job | undefined {
+    const { me, role } = this.online;
+    return role.jobs.find((j) => inJob(j, me.id));
+  }
+
+  /** How busy this device can make the city. */
+  private bustle(): Bustle {
+    const size = { full: 1, light: 0.5, off: 0 }[this.settings.traffic], [cars, people] = platform.isTouch() ? [12, 20] : this.presetName === 'low' ? [15, 26] : [20, 40];
+    return { cars: Math.round(cars * size), people: Math.round(people * size) };
+  }
+
+  private jobKey(): void {
+    const { role, me } = this.online;
+    if (this.job || me.combat.knockedOut) return;
+    if (this.jobUi.canRetry) role.startJob(true);
+    else if (startNear(this.world.where(me)) >= 0) role.startJob(false);
+  }
+
+  private jobEnded(r: JobResult): void {
+    if (r.who !== this.online.me.id) {
+      if (r.end === 'done') this.rooms.notice(`${this.online.nameOf(r.who)} ${r.place ? `finished ${MISSIONS[r.n]!.title}` : `completed ${MISSIONS[r.n]!.title}`}.`);
+      return;
+    }
+    this.waypoint = null;
+    this.jobUi.result(r);
+    if (r.end === 'done') this.pad.rumble(0.4, 180);
   }
 
   private setPassive(on: boolean): void {
@@ -220,6 +292,8 @@ export class Game {
     this.controls.release();
     if (document.pointerLockElement) document.exitPointerLock();
     this.fightUi.hide();
+    this.jobUi.hide();
+    this.jobUi.list(this.job !== undefined);
     const c = this.online.me.combat;
     this.ui.showPassive(c.passive !== c.passiveIn > 0);
     this.ui.showTime(this.world.hours);
@@ -290,7 +364,11 @@ export class Game {
     });
     addEventListener('keyup', (e) => { if (e.code === 'KeyB' && this.settings.voiceMode === 'push') this.voice.hold(false); });
     addEventListener('blur', () => this.voice.release());
-    for (const type of ['pointerup', 'keyup'] as const) addEventListener(type, () => this.voice.wake());
+    for (const type of ['pointerup', 'keyup'] as const) addEventListener(type, () => {
+      this.voice.wake();
+      // A gamepad press may start the game, but only a tap, click or key may start sound.
+      if (!this.menuOpen) void this.audio.unlock();
+    });
     // The browser takes Esc for itself while the pointer is locked, so watch the lock too.
     document.addEventListener('pointerlockchange', () => {
       if (!document.pointerLockElement && this.controls.enabled) this.pause();
@@ -324,14 +402,17 @@ export class Game {
     const { world, online } = this;
     const { me } = online;
     world.hours = (world.hours + (TICK_DT / DAY_SECONDS) * 24) % 24;
-    this.hostTest?.tick();
+    this.hostTest?.tick(online.role.walkers);
     online.tick(this.menuOpen ? { ...emptyInput(), yaw: raw.yaw } : raw);
     this.voice.update(performance.now(), this.camera.yaw);
     if (document.hidden) return;
     const { driving } = this;
     if (driving) {
       const hit = driving.body.impact;
-      if (hit > 2.5) this.audio.play('impact', Math.min(1, hit / 14));
+      if (hit > 2.5) {
+        this.audio.play('impact', Math.min(1, hit / 14));
+        this.pad.rumble(hit / 12, 160);
+      }
       this.near = -1;
       return;
     }
@@ -374,7 +455,7 @@ export class Game {
     const dt = Math.min(ms / 1000, 0.1);
     const started = performance.now();
     const alpha = this.clock.advance(dt * this.online.role.rate, () => this.tick(this.controls.read(this.camera.yaw, this.camera.pitch)));
-    if (platform.isTouch()) this.assist(dt);
+    if (platform.isTouch() || this.pad.active) this.assist(dt);
     if (this.hostTest?.frame(performance.now() - started, ms)) this.finishHostTest();
     this.view.setTime(this.world.hours, dt);
 
@@ -388,6 +469,7 @@ export class Game {
       this.audio.setSteps(player.state.grounded ? Math.hypot(player.state.vx, player.state.vz) : 0);
     }
     this.wasInCar = this.online.me.car;
+    this.streetSounds();
     this.draw(dt, alpha);
     if (!this.menuOpen) this.hud(dt);
     this.rooms.voiceUi.update(this.menuOpen);
@@ -400,10 +482,61 @@ export class Game {
 
   private hud(dt: number): void {
     const { online, driving, fightUi } = this, { me, role } = online;
-    this.ui.hud(me.combat.knockedOut ? null : this.world.cars[this.near]?.spec.name ?? null, driving ? Math.abs(driving.body.speed) * 3.6 : null, isGun(me.combat.weapon));
+    const pad = this.pad.active;
+    this.ui.hud(me.combat.knockedOut ? null : this.world.cars[this.near]?.spec.name ?? null, driving ? Math.abs(driving.body.speed) * 3.6 : null, isGun(me.combat.weapon), pad ? 'Y' : 'F');
+    this.jobHud(dt, pad ? 'D-pad up' : platform.isTouch() ? '' : 'E');
     fightUi.know(me.combat);
     fightUi.update({ combat: me.combat, driving: driving !== null, aiming: me.aiming, safe: inSafeZone(this.world, me), pvp: role.pvp, inRoom: online.room !== null }, dt);
     fightUi.scores(this.scoresShown && online.room ? role.scoreList.map((s) => ({ ...s, name: online.nameOf(s.id) })) : null);
+  }
+
+  /** Where the player is heading, how their job goes, and the map. */
+  private jobHud(dt: number, key: string): void {
+    const { online: { me, role, room }, world, job, camera } = this, now = performance.now(), at = world.where(me), car = world.cars[me.car];
+    const racer = job?.racers.find((r) => r.id === me.id), goal = job && job.phase !== 'gather' ? goalOf(job, me.id) : job ? null : this.waypoint;
+    if (racer && racer.next > this.passed) this.audio.effect('gate', null, 0.6);
+    if (job && !racer && job.stage > this.passed) this.audio.effect('gate', null, 0.7);
+    this.passed = racer?.next ?? job?.stage ?? 0;
+    if (!job && this.waypoint && Math.hypot(at.x - this.waypoint.x, at.z - this.waypoint.z) < 8) this.waypoint = null;
+    if (now > this.routeAt) {
+      this.routeAt = now + 400;
+      this.route = [];
+      if (goal) {
+        // At speed, do not suggest turning round.
+        const { a, b } = nearestRoad(at), found = route(at, goal, car && Math.abs(car.speed) > 6 ? this.aheadOf(a, b, car.yaw) : -1);
+        this.route = [{ x: at.x, z: at.z }, ...found.points, goal];
+        this.routeLength = found.length;
+      }
+    }
+    const near = job || me.combat.knockedOut ? -1 : startNear(at), where = (r: { id: number; car: number }): Flat => { const p = world.players.get(r.id); return p ? world.where(p) : world.cars[r.car]?.position ?? { x: 0, z: 0 }; };
+    this.jobUi.update({
+      job, left: job ? (job.end - role.time) / 60 : 0, metres: goal ? Math.max(this.routeLength, Math.hypot(goal.x - at.x, goal.z - at.z)) : null, vehicle: car?.kind ?? null,
+      position: job && racer && job.phase === 'run' ? standings(job, where).indexOf(racer) + 1 : 0, next: racer?.next ?? 0, near, joining: near >= 0 && role.jobs.some((j) => j.n === near && j.phase === 'gather'), key,
+    });
+    const others = world.people.filter((p) => p !== me);
+    this.map.draw({
+      me: { x: at.x, z: at.z, yaw: car ? car.yaw : me.body.state.facing }, look: camera.yaw, speed: car?.speed ?? 0,
+      friends: room ? others.map((p) => ({ ...flat(world.where(p)), colour: `#${tintFor(p.id).toString(16).padStart(6, '0')}` })) : [],
+      rivals: [...world.players.values()].filter((p) => isRival(p.id) && !p.combat.knockedOut).map((p) => flat(world.where(p))),
+      cars: world.cars.filter((c) => c.npc && !c.gone).map((c) => flat(c.position)),
+      racers: job ? job.racers.filter((r) => r.id === 0 && !r.place && world.cars[r.car]?.npc).map((r) => flat(where(r))) : [],
+      goal, route: this.route, jobs: !job,
+    }, dt);
+  }
+
+  /** The junction in front of a car, of the two at the ends of its road. */
+  private aheadOf(a: number, b: number, yaw: number): number {
+    const { junctions } = streets(), p = junctions[a]!, q = junctions[b]!;
+    return (q.x - p.x) * Math.sin(yaw) + (q.z - p.z) * Math.cos(yaw) > 0 ? b : a;
+  }
+
+  /** The town by day, crickets by night, waves by the harbour, and cars going past. */
+  private streetSounds(): void {
+    const { hours, cars } = this.world, day = Math.max(0, Math.min(1, Math.min(hours - 5.5, 21.5 - hours) / 2)), { x, z } = this.shown;
+    const sea = Math.max(0, Math.min(1, (z - 250) / 150)), green = Math.hypot(x - 32, z - 56) < 90 || z < -200 ? 1 : 0.45;
+    this.audio.surround(0.35 + day * 0.65, (1 - day) * green * (1 - sea * 0.7), sea);
+    const { me } = this.online, driven = new Set([...this.world.players.values()].map((p) => p.car));
+    this.audio.setPassing(cars.flatMap((c, i) => (i !== me.car && !c.gone && (c.npc || driven.has(i)) ? [{ car: i, at: c.position, speed: c.speed }] : [])));
   }
 
   /** Draws the view gently towards someone near the crosshair, only while aiming or firing with thumbs. */
@@ -412,7 +545,8 @@ export class Game {
     if (this.menuOpen || me.car >= 0 || !isGun(me.combat.weapon) || !(me.aiming || me.combat.triggerHeld)) return;
     const from = world.muzzleLine(me, camera.yaw);
     const points = combatPlaces().targets.filter((_, i) => (role.targets >>> i) & 1).map((t) => ({ x: t.x, y: t.y + TARGET.y, z: t.z }));
-    if (role.pvp) for (const p of world.players.values()) {
+    for (const p of world.players.values()) {
+      if (!role.pvp && !isRival(p.id)) continue;
       const { x, y, z } = p.body.position, c = p.combat;
       if (p !== me && p.car < 0 && !c.knockedOut && !c.passive && !c.protection) points.push({ x, y: y + BODY.height * 0.65, z });
     }
@@ -442,13 +576,17 @@ export class Game {
         const { x, y, z } = by.body.position, chest = new Vector3(x, y + 1.35, z), muzzle = avatar.muzzle() ?? chest;
         fights.shot(muzzle.distanceTo(chest) < 2 ? muzzle : chest, at, !e.target && e.amount < Math.min(255, GUNS[e.weapon].range) - 0.1);
         audio.effect(e.weapon, mine ? null : muzzle, mine ? 0.5 : 0.9, 22);
-        if (mine) this.camera.kick(GUNS[e.weapon].kick);
+        if (mine) {
+          this.camera.kick(GUNS[e.weapon].kick);
+          this.pad.rumble(e.weapon === 'rifle' ? 0.25 : 0.4, 70);
+        }
       }
       if (e.kind === 'strike' && by) {
         crowd.avatarOf(by).strike(STRIKE_NAMES[e.strike] ?? 'jab');
         audio.effect('swing', where, 0.7, 7);
       }
       if (e.kind === 'hurt') this.showHurt(e, at);
+      if (e.kind === 'honk') audio.effect('horn', at, 0.6, 14);
       if (e.kind === 'target') {
         audio.effect('ding', where, 0.8, 14);
         fights.hit(at, true);
@@ -473,6 +611,7 @@ export class Game {
     if (e.by === me.id && e.target) this.fightUi.mark(false);
     if (e.target !== me.id) return;
     audio.effect('hurt', null, 0.7);
+    this.pad.rumble(0.7, 140);
     if (!by) return this.fightUi.hurt(e.amount, null);
     const a = world.where(me), b = world.where(by);
     this.fightUi.hurt(e.amount, wrapAngle(this.camera.yaw - Math.atan2(a.x - b.x, a.z - b.z)));
@@ -482,9 +621,10 @@ export class Game {
     const { view, city, camera, online, driving, player } = this;
     const { lamps } = view.daylight;
     const driven = new Set([...this.world.players.values()].map((p) => p.car));
-    this.fleet.render(alpha, driven, online.me.car, lamps, view.camera.position, VEHICLE_DRAW_DISTANCE);
+    this.fleet.render(alpha, driven, online.me.car, lamps, view.camera.position, VEHICLE_DRAW_DISTANCE, PRESETS[this.presetName].carDetail);
     // Weapons in hand must be up to date before shots are drawn from them.
-    this.crowd.render(alpha, dt, online.me, new Map(online.roster.map((r) => [r.id, r.name])), view.camera.position);
+    this.crowd.render(alpha, dt, online.me, new Map([...online.roster.map((r) => [r.id, r.name] as const), ...[...this.world.players.keys()].filter(isRival).map((id) => [id, 'Rival'] as const)]), view.camera.position);
+    this.people.update(dt, online.role.walkers, this.fleet, view.camera.position);
     const before = this.shown.clone();
     if (driving) {
       this.shown.copy(driving.model.root.position);
@@ -502,6 +642,8 @@ export class Game {
     }
     this.audio.listen(view.camera.position, camera.yaw);
     this.playEffects();
+    const { job } = this, racer = job?.racers.find((r) => r.id === online.me.id);
+    this.markers.update(dt, view.camera.position, job, racer?.next ?? 0, this.waypoint ? { ...this.waypoint, y: groundHeight(this.waypoint.z) } : null);
     this.fights.update(dt, view.camera.position, view.renderer.domElement.height, online.role, this.world.cars);
     view.headlight.intensity = driving ? lamps * 420 : 0;
     setWindowLight(this.surfaces, lamps);
@@ -536,10 +678,13 @@ export class Game {
     this.city.preload(x, z, Math.min(200, PRESETS[name].viewDistance));
     setAnisotropy(this.surfaces, PRESETS[name].anisotropy);
     this.quality.setPreset(PRESETS[name]);
+    this.online.setBustle(this.bustle());
   }
 
   private settingChanged(key: keyof Settings): void {
     if (key === 'volume') this.audio.setVolume(this.settings.volume);
+    if (key === 'cityVolume') this.audio.setCityVolume(this.settings.cityVolume);
+    if (key === 'traffic') this.online.setBustle(this.bustle());
     if (key === 'voiceVolume') this.voice.setVolume();
     if (key === 'voiceMode') {
       this.voice.release();

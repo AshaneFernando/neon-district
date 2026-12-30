@@ -3,9 +3,11 @@ import type { Settings } from '../core/settings.ts';
 
 const STICK_RADIUS = 56;
 const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyC', 'KeyF',
-  'KeyR', 'KeyV', 'KeyQ', 'KeyP', 'Tab', 'Digit1', 'Digit2', 'Digit3', 'Digit4']);
+  'KeyR', 'KeyV', 'KeyQ', 'KeyP', 'Tab', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyE']);
 
-export interface TouchUi { stick: HTMLElement; knob: HTMLElement; jump: HTMLElement; use: HTMLElement; fire: HTMLElement; aim: HTMLElement; kick: HTMLElement; reload: HTMLElement }
+export interface TouchUi { stick: HTMLElement; knob: HTMLElement; jump: HTMLElement; use: HTMLElement; fire: HTMLElement; aim: HTMLElement; kick: HTMLElement; reload: HTMLElement; job: HTMLElement }
+/** What a gamepad is holding down. */
+export interface PadInput { moveX: number; moveY: number; sprint: boolean; jump: boolean; fire: boolean; aim: boolean }
 
 /** Collects keyboard, mouse and touch into one input frame. Nothing here touches game state. */
 export class Controls {
@@ -17,6 +19,9 @@ export class Controls {
   onCycle: (step: number) => void = () => undefined;
   onScores: (show: boolean) => void = () => undefined;
   onPassive: () => void = () => undefined;
+  /** Start, join or retry a job. */
+  onJob: () => void = () => undefined;
+  pad: PadInput | null = null;
   enabled = false;
   private fireHeld = false;
   private fireTapped = false;
@@ -50,6 +55,7 @@ export class Controls {
       if (e.code === 'KeyQ') this.onWheel(true);
       if (e.code === 'Tab') this.onScores(true);
       if (e.code === 'KeyP') this.onPassive();
+      if (e.code === 'KeyE') this.onJob();
       if (e.code.startsWith('Digit')) this.choose(Number(e.code.slice(5)));
       if (e.code === 'KeyC') this.walkToggle = !this.walkToggle;
     });
@@ -66,6 +72,7 @@ export class Controls {
   /** Drops everything held, so keys do not stick after a pause or a lost focus. */
   release(): void {
     this.keys.clear();
+    this.pad = null;
     this.jumpTapped = this.jumpTouch = this.useTapped = false;
     this.fireHeld = this.fireTapped = this.aimHeld = this.kickTapped = this.reloadTapped = false;
     this.slot = 0;
@@ -75,12 +82,20 @@ export class Controls {
     this.endStick();
   }
 
+  /** A single press from a gamepad. */
+  tap(what: 'jump' | 'kick' | 'reload' | 'use'): void {
+    if (what === 'jump') this.jumpTapped = true;
+    if (what === 'kick') this.kickTapped = true;
+    if (what === 'reload') this.reloadTapped = true;
+    if (what === 'use') this.useTapped = true;
+  }
+
   choose(slot: number): void {
     this.slot = slot;
   }
 
   get aiming(): boolean {
-    return this.aimHeld || this.aimToggle;
+    return this.aimHeld || this.aimToggle || this.pad?.aim === true;
   }
   private setAim(on: boolean): void {
     this.aimToggle = on;
@@ -90,18 +105,18 @@ export class Controls {
 
   read(yaw: number, pitch: number): InputFrame {
     const on = (...codes: string[]): number => (codes.some((c) => this.keys.has(c)) ? 1 : 0);
-    const push = Math.hypot(this.stick.x, this.stick.y);
+    const { pad } = this, push = Math.hypot(this.stick.x, this.stick.y);
     const frame: InputFrame = {
-      moveX: on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft') + this.stick.x,
-      moveY: on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown') + this.stick.y,
+      moveX: on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft') + this.stick.x + (pad?.moveX ?? 0),
+      moveY: on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown') + this.stick.y + (pad?.moveY ?? 0),
       yaw,
       // Pushing the stick to its edge sprints.
-      sprint: on('ShiftLeft', 'ShiftRight') === 1 || push > 0.97,
+      sprint: on('ShiftLeft', 'ShiftRight') === 1 || push > 0.97 || pad?.sprint === true,
       walk: this.walkToggle,
-      jump: this.jumpTapped || this.jumpTouch || this.keys.has('Space'),
+      jump: this.jumpTapped || this.jumpTouch || this.keys.has('Space') || pad?.jump === true,
       use: this.useTapped,
       pitch,
-      fire: this.fireHeld || this.fireTapped,
+      fire: this.fireHeld || this.fireTapped || pad?.fire === true,
       aim: this.aiming,
       kick: this.kickTapped,
       reload: this.reloadTapped,
@@ -199,6 +214,7 @@ export class Controls {
       if (this.enabled) act();
     }, { passive: false });
     tap(this.touchUi.aim, () => this.setAim(!this.aimToggle));
+    tap(this.touchUi.job, () => this.onJob());
     tap(this.touchUi.kick, () => (this.kickTapped = true));
     tap(this.touchUi.reload, () => (this.reloadTapped = true));
     // The same thumb fires and keeps aiming.

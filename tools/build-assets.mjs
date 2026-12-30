@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { chromium } from '@playwright/test';
 import { buildCourier } from './build-courier.mjs';
+import { buildCrowd } from './build-crowd.mjs';
 import { buildFacades } from './build-facades.mjs';
 
 const run = promisify(execFile);
@@ -111,6 +112,8 @@ Every third-party asset is [CC0 1.0](https://creativecommons.org/publicdomain/ze
 |---|---|---|---|---|
 ${rows.join('\n')}
 
+\`models/crowd.glb\` is a lighter copy of \`models/courier.glb\`, made by \`tools/build-crowd.mjs\`, for people seen in numbers.
+
 ## Original work
 
 | Item | Where |
@@ -121,6 +124,8 @@ ${rows.join('\n')}
 | Hatchback, coupe and van models | \`client/src/vehicles/model.ts\` |
 | Pistol, rifle and bat models, kick, rifle pose and falling | \`client/src/player/weapons.ts\`, \`avatar.ts\`, \`ragdoll.ts\` |
 | Fight sounds, synthesised | \`client/src/audio/synth.ts\` |
+| Horns, engines passing by, crickets, city hum and job jingles, synthesised | \`client/src/audio/synth.ts\` |
+| Missions, minimap, job markers | \`shared/src/missions.ts\`, \`client/src/ui/minimap.ts\`, \`client/src/render/markers.ts\` |
 | Pickups, practice targets, sparks and smoke | \`client/src/render/fight.ts\` |
 | Weapon icons | \`client/src/ui/fightUi.ts\` |
 | App icons | \`tools/build-icons.mjs\` |
@@ -131,7 +136,7 @@ await fetchMissing();
 await Promise.all([
   textures(),
   audio(),
-  buildCourier(join(raw, 'ual1.glb'), join(out, 'models/courier.glb')),
+  buildCourier(join(raw, 'ual1.glb'), join(out, 'models/courier.glb')).then(() => buildCrowd(join(out, 'models/courier.glb'), join(out, 'models/crowd.glb'))),
   ...config.sources.filter((s) => s.raw.endsWith('.hdr')).map((s) => copyFile(join(raw, s.raw), join(out, s.output))),
   manifest(),
 ]);

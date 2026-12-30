@@ -1,4 +1,4 @@
-import { isSafe, TICK_RATE, type CashDrop, type Cause, type CombatState, type Effect, type GameEvent, type InputFrame, type PlayerState, type RosterEntry, type Score } from '@calder/shared';
+import { isSafe, TICK_RATE, type CashDrop, type Cause, type CombatState, type Effect, type Folk, type GameEvent, type InputFrame, type Job, type JobResult, type PlayerState, type RosterEntry, type Score } from '@calder/shared';
 import type { Player, World } from '../sim/world.ts';
 
 /** `state` may be lost or arrive out of order. `events` always arrives, in order. */
@@ -25,9 +25,20 @@ export interface Role {
   readonly targets: number;
   readonly drops: CashDrop[];
   readonly scoreList: Score[];
+  /** Everyone's jobs in progress, and the host's clock in ticks, which their times are measured by. */
+  readonly jobs: readonly Job[];
+  readonly time: number;
+  /** People out for a walk nearby. */
+  readonly walkers: Iterable<Walker>;
+  /** Asks to start or join the job here, or to try the last one again. */
+  startJob(again: boolean): void;
+  quitJob(): void;
   /** Things to show and hear since the last call. */
   takeEffects(): Effect[];
 }
+export interface Walker extends Folk { y: number }
+/** How busy a host makes the city. */
+export interface Bustle { cars: number; people: number }
 /** Going back to the start is not a way out of a fight. */
 export const canReturn = (c: CombatState): boolean => c.knockedOut === 0 && c.calm >= 10 * TICK_RATE;
 export const inSafeZone = (w: World, p: Player): boolean => isSafe(w.city, w.where(p));
@@ -35,6 +46,8 @@ export interface RoleEvents {
   chat: (from: number, text: string) => void;
   roster: () => void;
   out: (who: number, by: number, cause: Cause) => void;
+  /** A job ended, for anyone in the room. */
+  result: (r: JobResult) => void;
 }
 export type { GameEvent };
 

@@ -1,3 +1,4 @@
+import { jobPlaces } from '@calder/shared';
 import { loadSettings } from './core/settings.ts';
 import { Game } from './game.ts';
 import { Ui } from './ui/ui.ts';
@@ -13,7 +14,7 @@ try {
   if (!document.createElement('canvas').getContext('webgl2')) throw new Error('webgl2');
   const game = await Game.load(canvas, ui, settings);
   // Lets automated tests read the game. Only present when asked for.
-  if (new URLSearchParams(location.search).has('debug')) Object.assign(window, { calder: game });
+  if (new URLSearchParams(location.search).has('debug')) Object.assign(window, { calder: game, jobPlaces });
   ui.ready();
   game.openInvite();
 } catch (error) {

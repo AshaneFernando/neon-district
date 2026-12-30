@@ -59,15 +59,16 @@ const alloy = new MeshStandardMaterial({ color: 0xb8bdc2, roughness: 0.3, metaln
 export class VehicleModel {
   readonly root = new Group();
   private readonly wheels: Group[] = [];
-  private readonly headlamp = new MeshStandardMaterial({ color: 0xf4f6f2, emissive: 0xfff1d6, emissiveIntensity: 0, roughness: 0.2 });
-  private readonly tailLamp = new MeshStandardMaterial({ color: 0x6d1410, emissive: 0xff2a18, emissiveIntensity: 0, roughness: 0.3 });
+  readonly paint: MeshPhysicalMaterial;
+  readonly headlamp = new MeshStandardMaterial({ color: 0xf4f6f2, emissive: 0xfff1d6, emissiveIntensity: 0, roughness: 0.2 });
+  readonly tailLamp = new MeshStandardMaterial({ color: 0x6d1410, emissive: 0xff2a18, emissiveIntensity: 0, roughness: 0.3 });
 
   constructor(private readonly physics: VehicleBody, tint: number) {
     const { kind } = physics;
     const s = VEHICLES[kind], p = PROFILES[kind];
     const chassis = new Group();
     chassis.position.y = -RIDE_HEIGHT;
-    const paint = new MeshPhysicalMaterial({ color: tint, roughness: 0.42, metalness: 0.15, clearcoat: 0.8, clearcoatRoughness: 0.12 });
+    const paint = (this.paint = new MeshPhysicalMaterial({ color: tint, roughness: 0.42, metalness: 0.15, clearcoat: 0.8, clearcoatRoughness: 0.12 }));
     const add = (g: BufferGeometry, m: Material, shadow = true): void => {
       const mesh = new Mesh(g, m);
       mesh.castShadow = shadow;
@@ -123,7 +124,8 @@ export class VehicleModel {
       g.position.set(w.x, w.y, w.z);
       for (const [geometry, material] of [[tyre, rubber], [rimGeometry, alloy]] as const) {
         const m = new Mesh(geometry, material);
-        m.castShadow = true;
+        // The rim sits inside the tyre, so its shadow would never be seen.
+        m.castShadow = material === rubber;
         g.add(m);
       }
       this.wheels.push(g);
@@ -131,10 +133,16 @@ export class VehicleModel {
     }
   }
 
-  update(alpha: number, lights: number): void {
+  /** Moves the whole car to where physics has it. */
+  place(alpha: number): void {
     const p = this.physics;
     this.root.position.lerpVectors(p.previousPosition, p.position, alpha).add(p.offset);
     this.root.quaternion.slerpQuaternions(p.previousRotation, p.rotation, alpha);
+  }
+
+  /** Wheels and lamps, for cars seen up close. */
+  detail(lights: number): void {
+    const p = this.physics;
     this.wheels.forEach((g, i) => {
       const w = p.wheels[i]!;
       g.position.y = w.y;

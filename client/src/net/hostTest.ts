@@ -1,6 +1,7 @@
 import { emptyInput, encodeInput, INPUT_EVERY, INPUT_REPEAT, type InputFrame } from '@calder/shared';
 import type { Player, World } from '../sim/world.ts';
 import { HostRole } from './host.ts';
+import type { Walker } from './role.ts';
 
 const GUESTS = 7;
 const SETTLE_MS = 2000;
@@ -21,7 +22,7 @@ export class HostTest {
   private now = 0;
 
   constructor(private readonly world: World, me: Player) {
-    this.role = new HostRole(world, me, 'Host', 0, () => undefined, { chat: () => undefined, roster: () => undefined, out: () => undefined }, () => this.now);
+    this.role = new HostRole(world, me, 'Host', 0, () => undefined, { chat: () => undefined, roster: () => undefined, out: () => undefined, result: () => undefined }, () => this.now);
     const free = world.cars.map((c, i) => ({ i, d: Math.hypot(c.position.x - me.body.position.x, c.position.z - me.body.position.z) })).filter((c) => !world.driverOf(c.i)).sort((a, b) => a.d - b.d);
     for (let n = 0; n < GUESTS; n++) {
       const id = 200 + n;
@@ -32,7 +33,7 @@ export class HostTest {
   }
 
   /** Feeds the pretend drivers' inputs in, and builds the packets a real room would send. The game moves the world. */
-  tick(): void {
+  tick(walkers: Iterable<Walker>): void {
     this.ticks++;
     this.now += 1000 / 60;
     if (this.ticks % INPUT_EVERY === 0) {
@@ -41,7 +42,7 @@ export class HostTest {
         this.role.receive(id, encodeInput({ epoch: 0, last: this.ticks + INPUT_REPEAT, view: this.ticks, frames }));
       });
     }
-    this.role.serve();
+    this.role.serve(walkers);
   }
 
   /** Returns true when the test is over. */

@@ -1,4 +1,5 @@
 import { CanvasTexture, Sprite, SpriteMaterial, SRGBColorSpace, Vector3, type Object3D, type Scene } from 'three';
+import { isRival } from '@calder/shared';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { RIDE_HEIGHT } from '../physics/vehicleBody.ts';
 import type { Player, World } from '../sim/world.ts';
@@ -6,7 +7,8 @@ import type { Fleet } from '../vehicles/fleet.ts';
 import { Avatar } from './avatar.ts';
 
 export const PLAYER_TINTS = [0x3f6b5c, 0xc8452e, 0x2f6f8f, 0xd8a531, 0x7a4d8a, 0xe8e4da, 0x2b2f33, 0xd9779a];
-export const tintFor = (id: number): number => PLAYER_TINTS[(id - 1) % PLAYER_TINTS.length]!;
+/** Rivals all wear the same dark red. */
+export const tintFor = (id: number): number => isRival(id) ? 0x7a1f1a : PLAYER_TINTS[(id - 1) % PLAYER_TINTS.length]!;
 const DRAW_DISTANCE = 180;
 const LABEL_DISTANCE = 60;
 

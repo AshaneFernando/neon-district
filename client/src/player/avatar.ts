@@ -48,6 +48,8 @@ function split(gltf: GLTF): Map<string, { lower: AnimationClip; upper: Animation
   return all;
 }
 
+/** A light copy of the courier, for people seen in numbers. */
+export const loadCrowd = (): Promise<GLTF> => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(assetUrl('models/crowd.glb'));
 export const loadCourier = (): Promise<GLTF> => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(assetUrl('models/courier.glb'));
 
 /** The visible courier. It reads simulation state and never changes it. */

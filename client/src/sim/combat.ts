@@ -1,10 +1,11 @@
 import { Quaternion } from 'three';
 import {
-  canHurt, collect, COMBAT, combatPlaces, direction, GUNS, gunDamage, hurt, inReach, isSafe, MAX_DROPS, rayBox, rayPerson, raySphere, revive, scatter,
+  canHurt, collect, COMBAT, combatPlaces, direction, GUNS, gunDamage, hurt, inReach, isRival, isSafe, MAX_DROPS, rayBox, rayPerson, raySphere, revive, scatter,
   STRIKE_NAMES, STRIKES, TARGET,
-  type Attack, type CashDrop, type Cause, type CombatState, type Effect, type InputFrame, type Point, type Score, type StrikeName,
+  type Attack, type CashDrop, type Cause, type CombatState, type Effect, type Folk, type InputFrame, type Job, type Point, type Score, type StrikeName,
 } from '@calder/shared';
 import { LIMPING, RIDE_HEIGHT, type VehicleBody } from '../physics/vehicleBody.ts';
+import type { People, Person } from './people.ts';
 import type { Player, World } from './world.ts';
 
 /** Furthest back in time a shot is judged, in ticks. A longer delay means aiming ahead, not a longer rewind. */
@@ -25,7 +26,7 @@ const WRECK_LIFE = 60 * 60;
 interface Pose { x: number; y: number; z: number; lying: boolean; car: number; out: boolean }
 interface Moment { tick: number; people: Map<number, Pose>; cars: { p: Point; q: Quaternion }[] }
 /** What a new host needs to carry on the same fight. */
-export interface Handover { pvp: boolean; pickups: number; targets: number; drops: CashDrop[]; fighters: Map<number, CombatState>; scores: Score[] }
+export interface Handover { pvp: boolean; pickups: number; targets: number; drops: CashDrop[]; fighters: Map<number, CombatState>; scores: Score[]; jobs: Job[]; /** The old host's clock, which job times are measured by. */ tick: number; folk: Folk[] }
 
 const carShape = (c: VehicleBody): { half: Point; lift: number } => {
   const top = c.spec.height - RIDE_HEIGHT, bottom = 0.2 - RIDE_HEIGHT;
@@ -52,6 +53,11 @@ export class CombatHost {
   private tick = 0;
   private effects = 0;
   private dropId = 0;
+
+  /** People in the street, who can be knocked down but never seriously hurt. */
+  crowd: People | null = null;
+  /** Told where there is danger, so everyone nearby can get away. */
+  onDanger: ((at: Point) => void) | null = null;
 
   constructor(private readonly world: World, private readonly out: (who: number, by: number, cause: Cause) => void, private readonly show: (e: Effect) => void, from?: Handover) {
     const back = (bits: number, n: number, wait: number): number[] => Array.from({ length: n }, (_, i) => ((bits >>> i) & 1 ? 0 : wait));
@@ -95,6 +101,21 @@ export class CombatHost {
     const effect = { ...e, n: (this.effects = (this.effects + 1) & 0xffff) };
     this.recent.push({ at: this.tick, e: effect });
     this.show(effect);
+  }
+
+  honk(car: number): void {
+    const { x, y, z } = this.world.cars[car]!.position;
+    this.emit({ kind: 'honk', by: 0, target: 0, weapon: 'fists', strike: 0, amount: car, x, y, z });
+  }
+  /** Someone in the street was knocked over. */
+  tumble(p: Point, by: number): void {
+    this.emit({ kind: 'hurt', by, target: 0, weapon: 'fists', strike: 9, amount: 0, x: p.x, y: p.y + 0.9, z: p.z });
+  }
+
+  /** Rival couriers can always be fought, whatever the room's rules say about players. */
+  private may(by: Player, victim: Player): boolean {
+    if (isRival(by.id) && isRival(victim.id)) return false;
+    return canHurt(safe(this.world, by), safe(this.world, victim), this.pvp || isRival(by.id) || isRival(victim.id));
   }
 
   /** The world as it was at a tick, limited to a short time ago. */
@@ -144,15 +165,24 @@ export class CombatHost {
       car = -1;
       target = i;
     });
+    let bystander: Person | null = null;
+    const walker = this.crowd?.shot(from, d, distance);
+    if (walker) {
+      ({ person: bystander, distance } = walker);
+      person = null;
+      car = target = -1;
+    }
     const end = { x: from.x + d.x * distance, y: from.y + d.y * distance, z: from.z + d.z * distance };
     const hitPerson = person as Player | null;
     this.emit({ kind: 'shot', by: p.id, target: hitPerson?.id ?? 0, weapon, strike: 0, amount: Math.min(255, distance), ...end });
+    this.onDanger?.(from);
+    if (bystander && this.crowd!.fell(bystander, d.x * 2, d.z * 2, from)) this.onDanger?.(bystander);
     if (target >= 0) return this.knockTarget(target, p, weapon);
     const damage = gunDamage(gun, distance, head);
     if (hitPerson) this.damage(hitPerson, p, damage, gun.poise * (head ? 2 : 1), weapon, end);
     if (car < 0) return;
     const driver = world.driverOf(car);
-    if (driver && !canHurt(safe(world, p), safe(world, driver), this.pvp)) return;
+    if (driver && !this.may(p, driver)) return;
     this.hurtCar(car, damage * 0.0025);
     if (driver && cabin) this.damage(driver, p, damage * 0.5, 0, weapon, end);
   }
@@ -183,12 +213,14 @@ export class CombatHost {
       if (this.damage(best, p, s.damage, s.poise, name === 'kick' ? 'kick' : weapon, { x: v.x, y: v.y + 1.2, z: v.z })) this.push(best, Math.sin(facing), Math.cos(facing), name === 'jab' ? 1.2 : 3.5);
       return;
     }
+    const walker = this.crowd?.near(at, facing, s.range, s.arc);
+    if (walker && this.crowd!.fell(walker, Math.sin(facing) * 3, Math.cos(facing) * 3, at)) return this.onDanger?.(at);
     const target = this.places.targets.findIndex((t, i) => this.targetBack[i]! <= this.tick && inReach(at, facing, t, s.range, s.arc));
     if (target >= 0) return this.knockTarget(target, p, weapon);
     const d = { x: Math.sin(facing), y: -0.2, z: Math.cos(facing) };
     world.cars.forEach((c, i) => {
       const { half, lift } = carShape(c), hit = rayBox(chest, d, c.position, c.rotation, half, lift), driver = world.driverOf(i);
-      if (!hit || hit.distance > s.range || (driver && !canHurt(safe(world, p), safe(world, driver), this.pvp))) return;
+      if (!hit || hit.distance > s.range || (driver && !this.may(p, driver))) return;
       this.hurtCar(i, s.damage * 0.002);
       this.emit({ kind: 'hurt', by: p.id, target: 0, weapon, strike: 0, amount: 0, x: chest.x + d.x * hit.distance, y: chest.y + d.y * hit.distance, z: chest.z + d.z * hit.distance });
     });
@@ -207,7 +239,7 @@ export class CombatHost {
 
   /** The only way one player ever harms another. Returns false when the rules forbid it. */
   private damage(victim: Player, by: Player, amount: number, poise: number, cause: Cause, at: Point): boolean {
-    if (!canHurt(safe(this.world, by), safe(this.world, victim), this.pvp)) return false;
+    if (!this.may(by, victim)) return false;
     const { taken, knockedOut } = hurt(victim.combat, amount, poise);
     if (taken <= 0) return false;
     by.combat.calm = 0;
@@ -218,9 +250,10 @@ export class CombatHost {
 
   private knockOut(victim: Player, by: Player, cause: Cause): void {
     if (victim.car >= 0) this.world.exit(victim, true);
+    this.onDanger?.(victim.body.position);
     this.score(by.id).knockouts++;
     this.score(victim.id).times++;
-    const amount = Math.min(COMBAT.cashDropMost, Math.floor(victim.combat.cash * COMBAT.cashDropShare));
+    const amount = isRival(victim.id) ? victim.combat.cash : Math.min(COMBAT.cashDropMost, Math.floor(victim.combat.cash * COMBAT.cashDropShare));
     if (amount > 0) {
       victim.combat.cash -= amount;
       const { x, y, z } = victim.body.position;
@@ -240,12 +273,17 @@ export class CombatHost {
 
     for (const { player, car, speed } of world.struck) {
       const driver = world.driverOf(car);
-      if (!driver || speed < STRIKE_SPEED || tick - (this.lastStruck.get(player.id) ?? -1e9) < 60) continue;
+      if (speed < STRIKE_SPEED || tick - (this.lastStruck.get(player.id) ?? -1e9) < 60) continue;
       const { x, y, z } = player.body.position;
+      if (!driver) {
+        if (world.cars[car]!.npc) this.bruise(player, (speed - STRIKE_SPEED) * 4, 100, { x, y: y + 1, z });
+        continue;
+      }
       if (this.damage(player, driver, (speed - STRIKE_SPEED) * 5 + 5, 100, 'car', { x, y: y + 1, z })) this.lastStruck.set(player.id, tick);
     }
     world.cars.forEach((car, i) => this.wear(car, i));
     for (const p of world.players.values()) {
+      if (isRival(p.id)) continue;
       if (p.combat.knockedOut === 1) {
         world.place(p, world.nearestSpawn(p.body.position));
         revive(p.combat);
@@ -255,20 +293,23 @@ export class CombatHost {
     this.remember();
   }
 
+  /** Hurt by accident. Only an attack can knock anyone out. */
+  private bruise(p: Player, amount: number, poise: number, at: Point): void {
+    const c = p.combat;
+    if (c.health <= 10 || c.passive || c.protection > 0 || c.knockedOut || c.down) return;
+    const wanted = Math.min(amount, c.armor + c.health - 10);
+    hurt(c, wanted, poise);
+    this.emit({ kind: 'hurt', by: 0, target: p.id, weapon: 'fists', strike: 9, amount: wanted, ...at });
+  }
+
   private wear(car: VehicleBody, i: number): void {
     const driver = this.world.driverOf(i);
     if (car.impact > CAR_CRASH) {
       this.hurtCar(i, (car.impact - CAR_CRASH) * 0.022);
-      const c = driver?.combat;
-      // Crashing hurts, but only another player's attack can knock anyone out.
-      if (driver && c && car.impact > CRASH && c.health > 10 && !c.passive && c.protection === 0) {
-        const wanted = Math.min((car.impact - CRASH) * 3, c.armor + c.health - 10);
-        hurt(c, wanted, 0);
-        this.emit({ kind: 'hurt', by: 0, target: driver.id, weapon: 'fists', strike: 9, amount: wanted, ...{ x: car.position.x, y: car.position.y, z: car.position.z } });
-      }
+      if (driver && car.impact > CRASH) this.bruise(driver, (car.impact - CRASH) * 3, 0, { x: car.position.x, y: car.position.y, z: car.position.z });
     }
     if (driver) this.lastUsed[i] = this.tick;
-    if (car.health >= LIMPING || this.tick - this.lastUsed[i]! < WRECK_LIFE) return;
+    if (car.spare || car.health >= LIMPING || this.tick - this.lastUsed[i]! < WRECK_LIFE) return;
     if ([...this.world.players.values()].every((p) => { const at = this.world.where(p); return Math.hypot(at.x - car.position.x, at.z - car.position.z) > 30; })) car.returnHome();
   }
 

@@ -1,4 +1,5 @@
 import { WEAPONS, type WeaponName } from '../combat/weapons.ts';
+import { parseJobs, parseResult, type Job, type JobResult } from '../missions.ts';
 import { cleanName, filterChat } from './chat.ts';
 import { MAX_PLAYERS } from './packets.ts';
 import type { VoiceChannel } from './voice.ts';
@@ -20,6 +21,11 @@ export type GameEvent =
   /** `by` is 0 when nobody else was responsible. */
   | { t: 'out'; who: number; by: number; cause: Cause }
   | { t: 'scores'; scores: Score[] }
+  /** Asks to start or join the job here, to try the last one again, or to give up. */
+  | { t: 'job'; do: 'start' | 'retry' | 'quit' }
+  /** Every job in progress, and the host tick this was true. */
+  | { t: 'jobs'; tick: number; jobs: Job[] }
+  | { t: 'result'; result: JobResult }
   | { t: 'chat'; from: number; text: string }
   /** Sent straight to every other player, not through the host. `hear`: send me your voice. `mic`: I can talk. */
   | { t: 'voice'; hear: boolean; mic: boolean; channel: VoiceChannel };
@@ -50,6 +56,15 @@ export function parseEvent(raw: string): GameEvent | null {
     return { t: 'scores', scores };
   }
   if (m.t === 'voice' && typeof m.hear === 'boolean' && typeof m.mic === 'boolean' && (m.channel === 'near' || m.channel === 'room')) return { t: 'voice', hear: m.hear, mic: m.mic, channel: m.channel };
+  if (m.t === 'job' && (m.do === 'start' || m.do === 'retry' || m.do === 'quit')) return { t: 'job', do: m.do };
+  if (m.t === 'jobs' && isCount(m.tick)) {
+    const jobs = parseJobs(m.jobs);
+    return jobs && { t: 'jobs', tick: m.tick, jobs };
+  }
+  if (m.t === 'result') {
+    const result = parseResult(m.result);
+    return result && { t: 'result', result };
+  }
   if (m.t === 'respawn') return { t: 'respawn' };
   if (m.t === 'chat') {
     const text = filterChat(m.text);

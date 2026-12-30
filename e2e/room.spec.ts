@@ -37,6 +37,9 @@ const names = (page: Page) => game(page).evaluate(() => window.calder.online.rol
 const gap = (a: Vec | null, b: Vec | null) => (a && b ? Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) : Infinity);
 const clean = (...pages: Page[]) => { for (const p of pages) expect(problems.get(p)).toEqual([]); };
 
+// Games left running would slow down the tests after this one, and spoil the speed measurement.
+test.afterEach(async ({ browser }) => { await Promise.all(browser.contexts().map((c) => c.close())); });
+
 test('two players meet, move, drive, chat, block and report @smoke', async ({ browser, browserName }) => {
   // Real Safari has WebRTC, but the WebKit build used for tests on Windows does not.
   test.skip(browserName === 'webkit', 'needs a real Safari');
@@ -51,7 +54,7 @@ test('two players meet, move, drive, chat, block and report @smoke', async ({ br
   await expect.poll(async () => gap(await at(a, id), await at(b, id)), { timeout: 10_000 }).toBeLessThan(0.05);
 
   // The host puts Bob beside the coupe, and Bob drives it.
-  await game(a).evaluate((i) => { const w = window.calder.world, c = w.cars.at(-3)!.position; (w.players.get(i)!.body as unknown as { teleport(v: Vec, f: number): void }).teleport({ x: c.x, y: 0.2, z: c.z - 1.7 }, 0); }, id);
+  await game(a).evaluate((i) => { const w = window.calder.world, c = w.cars[w.city.parking.length - 3]!.position; (w.players.get(i)!.body as unknown as { teleport(v: Vec, f: number): void }).teleport({ x: c.x, y: 0.2, z: c.z - 1.7 }, 0); }, id);
   await expect(b.getByText('Drive the Vesper GT')).toBeVisible();
   await b.keyboard.press('KeyF');
   await expect.poll(() => game(b).evaluate(() => window.calder.online.me.car, null)).toBeGreaterThan(0);

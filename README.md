@@ -2,7 +2,7 @@
 
 An open-world driving and courier game for desktop and mobile browsers, set in the fictional district of Port Calder. See [PLAN.md](PLAN.md) for the design and milestones, and [ASSETS.md](ASSETS.md) for asset licences.
 
-**Status:** M5, voice chat, on top of combat, multiplayer rooms for up to 8 players, the city and vehicles.
+**Status:** M6, jobs and a living city: 10 missions, traffic, pedestrians, rivals, a map, sound and gamepad support, on top of voice chat, combat, rooms for up to 8 players and vehicles.
 
 **Play it:** https://ashanefernando.github.io/neon-district/ (solo only until it is connected to a server, see [DEPLOY.md](DEPLOY.md))
 
@@ -30,27 +30,38 @@ npm run dev:phone    # also prints an address for phones on the same Wi-Fi
 
 ## Controls
 
-| | Keyboard and mouse | Touch |
-|---|---|---|
-| Move | WASD or arrows | Left thumb |
-| Look | Mouse | Right thumb |
-| Sprint | Shift | Push the stick to its edge |
-| Walk | C (toggle) | Push the stick gently |
-| Jump | Space | Jump button |
-| Enter or leave a car | F | Drive / Exit button |
-| Accelerate, brake, steer | WASD or arrows | Left thumb |
-| Handbrake | Space | Brake button |
-| Attack or fire | Left click | Fire button (drag to keep aiming) |
-| Aim | Hold right click | Aim button (toggle) |
-| Kick | V | Kick button |
-| Reload | R | Reload button |
-| Weapons | Hold Q and point, 1 to 4, or scroll | Weapon button |
-| Scores, in a room | Hold Tab | None yet |
-| Passive mode | P, or the menu | Menu |
-| Chat, in a room | T or Enter | Chat button |
-| Talk, with voice on | Hold B. With an open microphone, B mutes and unmutes | Hold Talk, or tap Mute |
-| Who hears you | N, or the menu | Menu |
-| Menu | Esc | Menu button |
+| | Keyboard and mouse | Touch | Gamepad (Xbox names) |
+|---|---|---|---|
+| Move | WASD or arrows | Left thumb | Left stick |
+| Look | Mouse | Right thumb | Right stick |
+| Sprint | Shift | Push the stick to its edge | Click the left stick |
+| Walk | C (toggle) | Push the stick gently | Push the stick gently |
+| Jump | Space | Jump button | A |
+| Start, join or retry a job | E | Start button | D-pad up |
+| Enter or leave a car | F | Drive / Exit button | Y |
+| Accelerate, brake, steer | WASD or arrows | Left thumb | Right trigger, left trigger, left stick |
+| Handbrake | Space | Brake button | A |
+| Attack or fire | Left click | Fire button (drag to keep aiming) | Right trigger |
+| Aim | Hold right click | Aim button (toggle) | Left trigger |
+| Kick | V | Kick button | B |
+| Reload | R | Reload button | X |
+| Weapons | Hold Q and point, 1 to 4, or scroll | Weapon button | Hold LB and point, or RB |
+| Scores, in a room | Hold Tab | None yet | Hold Back |
+| Passive mode | P, or the menu | Menu | Menu |
+| Chat, in a room | T or Enter | Chat button | None |
+| Talk, with voice on | Hold B. With an open microphone, B mutes and unmutes | Hold Talk, or tap Mute | Hold D-pad down |
+| Who hears you | N, or the menu | Menu | Menu |
+| Menu | Esc | Menu button | Start. In menus: D-pad or stick, A, B |
+
+## Jobs
+
+Yellow diamonds on the map are deliveries, blue ones are races. Go to one and press **E**. The menu lists all ten, with your best result, and **Show the way** draws a route to any of them.
+
+- **Deliveries** pay more the faster you are. *Glass Act* loses money with every bump, *Top of the Hill* needs the van, and rivals wait along *Contested Goods*.
+- **Races** are against three drivers. In a room, friends have 12 seconds to join at the start line, and take the rivals' places.
+- After a failure, press **E** within 20 seconds to try again from the start.
+
+Traffic and pedestrians can be reduced or turned off in the menu. In a room, the host's setting counts for everyone.
 
 ## Multiplayer
 

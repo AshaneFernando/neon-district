@@ -23,6 +23,8 @@ Every third-party asset is [CC0 1.0](https://creativecommons.org/publicdomain/ze
 | `textures/container_side_*.ktx2` | [Container Side](https://polyhaven.com/a/container_side) | Dimitrios Savva, Poly Haven | CC0-1.0 | Converted to KTX2 |
 | `textures/leafy_grass_*.ktx2` | [Leafy Grass](https://polyhaven.com/a/leafy_grass) | Charlotte Baglioni, Poly Haven | CC0-1.0 | Converted to KTX2 |
 
+`models/crowd.glb` is a lighter copy of `models/courier.glb`, made by `tools/build-crowd.mjs`, for people seen in numbers.
+
 ## Original work
 
 | Item | Where |
@@ -33,6 +35,8 @@ Every third-party asset is [CC0 1.0](https://creativecommons.org/publicdomain/ze
 | Hatchback, coupe and van models | `client/src/vehicles/model.ts` |
 | Pistol, rifle and bat models, kick, rifle pose and falling | `client/src/player/weapons.ts`, `avatar.ts`, `ragdoll.ts` |
 | Fight sounds, synthesised | `client/src/audio/synth.ts` |
+| Horns, engines passing by, crickets, city hum and job jingles, synthesised | `client/src/audio/synth.ts` |
+| Missions, minimap, job markers | `shared/src/missions.ts`, `client/src/ui/minimap.ts`, `client/src/render/markers.ts` |
 | Pickups, practice targets, sparks and smoke | `client/src/render/fight.ts` |
 | Weapon icons | `client/src/ui/fightUi.ts` |
 | App icons | `tools/build-icons.mjs` |

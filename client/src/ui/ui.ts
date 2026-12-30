@@ -3,12 +3,13 @@ import { platform } from '../core/platform.ts';
 import type { Settings } from '../core/settings.ts';
 import type { TouchUi } from '../input/controls.ts';
 import { FIGHT_HTML } from './fightUi.ts';
+import { JOB_HUD, JOB_MENU } from './jobUi.ts';
 import { ROOM_HTML } from './roomUi.ts';
 import { VOICE_HTML, VOICE_HUD } from './voiceUi.ts';
 
 const HTML = `
 <div class="stats" hidden></div>
-<div class="help" hidden>WASD move &nbsp; Space jump &nbsp; Shift sprint &nbsp; F car &nbsp; Click attack &nbsp; Right-click aim &nbsp; V kick &nbsp; R reload &nbsp; Q weapons &nbsp; Tab scores &nbsp; P passive &nbsp; T chat &nbsp; B talk &nbsp; Esc menu</div>
+<div class="help" hidden>WASD move &nbsp; Space jump &nbsp; Shift sprint &nbsp; F car &nbsp; E job &nbsp; Click attack &nbsp; Right-click aim &nbsp; V kick &nbsp; R reload &nbsp; Q weapons &nbsp; Tab scores &nbsp; P passive &nbsp; T chat &nbsp; B talk &nbsp; Esc menu</div>
 <div class="prompt" role="status" hidden></div>
 <div class="speed" hidden><b></b> km/h</div>
 <div class="play" hidden>
@@ -17,6 +18,7 @@ const HTML = `
   ${VOICE_HUD}
   <div class="stick touch-only"><i></i></div>
   <button class="use touch-only" hidden>Drive</button>
+  <button class="job touch-only" hidden>Start</button>
   <button class="jump touch-only">Jump</button>
   <button class="fire touch-only">Fire</button>
   <button class="aim touch-only" aria-pressed="false">Aim</button>
@@ -24,7 +26,7 @@ const HTML = `
   <button class="reload touch-only" hidden>Reload</button>
   <button class="arms touch-only">Weapon</button>
 </div>
-` + FIGHT_HTML + `
+` + JOB_HUD + FIGHT_HTML + `
 <div class="screen boot">
   <h1>Calder Run</h1>
   <p class="message" role="status">Loading Port Calder</p>
@@ -35,12 +37,17 @@ const HTML = `
   <div class="panel">
     <h2>Paused</h2>
     <div class="room-panel" hidden></div>
+    ${JOB_MENU}
     ${VOICE_HTML}
     <label class="row">Graphics quality
       <select name="quality"><option value="auto">Automatic</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
     <label class="row"><span>Time of day <output class="clock"></output></span> <input type="range" class="time" min="0" max="23.75" step="0.25"></label>
     <label class="row">Look sensitivity <input type="range" name="sensitivity" min="0.2" max="3" step="0.1"></label>
     <label class="row">Volume <input type="range" name="volume" min="0" max="1" step="0.05"></label>
+    <label class="row">City sounds <input type="range" name="cityVolume" min="0" max="1" step="0.05"></label>
+    <label class="row">Traffic and people
+      <select name="traffic"><option value="full">Full</option><option value="light">Light</option><option value="off">Off</option></select></label>
+    <label class="row">Gamepad look speed <input type="range" name="padSpeed" min="0.2" max="3" step="0.1"></label>
     <label class="row">Invert vertical look <input type="checkbox" name="invertY"></label>
     <label class="row">Passive mode (nobody can hurt you, and you cannot fight) <input type="checkbox" class="passive"></label>
     <label class="row">Show performance figures <input type="checkbox" name="showStats"></label>
@@ -66,7 +73,7 @@ export class Ui {
     this.root = document.getElementById('ui')!;
     this.root.innerHTML = HTML;
     document.body.classList.toggle('touch', platform.isTouch());
-    this.touch = { stick: this.get('.stick'), knob: this.get('.stick i'), jump: this.get('.jump'), use: this.get('.use'), fire: this.get('.fire'), aim: this.get('.aim'), kick: this.get('.kick'), reload: this.get('.reload') };
+    this.touch = { stick: this.get('.stick'), knob: this.get('.stick i'), jump: this.get('.jump'), use: this.get('.use'), fire: this.get('.fire'), aim: this.get('.aim'), kick: this.get('.kick'), reload: this.get('.reload'), job: this.get('.job') };
     const passive = this.get('.passive') as HTMLInputElement;
     passive.addEventListener('change', () => this.onPassive(passive.checked));
     const time = this.get('.time') as HTMLInputElement;
@@ -91,7 +98,7 @@ export class Ui {
   ready(): void {
     this.get('.message').textContent = platform.isTouch()
       ? 'Left thumb moves, right thumb looks. Push the stick to its edge to sprint.'
-      : 'Port Calder is yours to explore. Three cars are parked beside you.';
+      : 'Port Calder is yours to explore. Three cars are parked beside you, and jobs are marked on your map.';
     this.get('.bar').hidden = true;
     this.get('.boot .with-friends').hidden = false;
     const start = this.get('.start');
@@ -131,13 +138,13 @@ export class Ui {
     (this.get('.time') as HTMLInputElement).value = String(hours);
   }
 
-  /** @param near Name of a car in reach. @param kmh Speed, or null on foot. */
-  hud(near: string | null, kmh: number | null, armed: boolean): void {
+  /** @param near Name of a car in reach. @param kmh Speed, or null on foot. @param key Button that gets in. */
+  hud(near: string | null, kmh: number | null, armed: boolean, key: string): void {
     const driving = kmh !== null;
     this.get('.reload').hidden = driving || !armed;
     for (const s of ['.fire', '.aim', '.kick', '.arms']) this.get(s).hidden = driving;
     this.set('.fire', armed ? 'Fire' : 'Hit', false);
-    this.set('.prompt', near && !driving ? `F  Drive the ${near}` : '');
+    this.set('.prompt', near && !driving ? `${key}  Drive the ${near}` : '');
     this.get('.speed').hidden = !driving;
     if (driving) this.set('.speed b', String(Math.round(kmh)));
     this.set('.use', driving ? 'Exit' : near ? 'Drive' : '');

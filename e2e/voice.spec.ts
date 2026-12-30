@@ -55,6 +55,9 @@ const resume = (p: Page) => p.getByRole('button', { name: 'Resume' }).click();
 const clean = (...pages: Page[]) => { for (const p of pages) expect(problems.get(p)).toEqual([]); };
 const rowOf = (p: Page, name: string) => p.locator('.players li').filter({ hasText: name });
 
+// Games left running would slow down the tests after this one, and spoil the speed measurement.
+test.afterEach(async ({ browser }) => { await Promise.all(browser.contexts().map((c) => c.close())); });
+
 test('voice: hold to talk, distance, both channels, mute, block and turning off @smoke', async ({ browser, browserName }) => {
   test.skip(browserName === 'webkit', 'needs a real Safari');
   test.setTimeout(150_000);

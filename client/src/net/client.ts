@@ -1,13 +1,14 @@
 import { Quaternion, Vector3 } from 'three';
 import {
-  askPassive, createCombat, decodePacket, direction, GUNS, limitInput, scatter, stepCombat, STRIKE_NAMES,
+  askPassive, createCombat, footing, decodePacket, direction, GUNS, limitInput, scatter, stepCombat, STRIKE_NAMES,
    encodeInput, filterChat, INPUT_EVERY, INPUT_REPEAT, parseEvent, PlayoutClock, roundInput, TICK_DT, Track, wrapAngle,
-  type Attack, type CarState, type CashDrop, type CombatState, type Effect, type InputFrame, type LocomotionState, type PlayerState, type RosterEntry, type Score, type Snapshot,
+  type Attack, type CarState, type CashDrop, type CombatState, type Effect, type Folk, type InputFrame, type Job, type LocomotionState, type PlayerState, type RosterEntry, type Score, type Snapshot,
 } from '@calder/shared';
-import type { VehicleBody } from '../physics/vehicleBody.ts';
+import { isGone, type VehicleBody } from '../physics/vehicleBody.ts';
 import type { Handover } from '../sim/combat.ts';
+import { holdStill } from '../sim/jobs.ts';
 import type { Player, World } from '../sim/world.ts';
-import { canReturn, type Role, type RoleEvents, type Send } from './role.ts';
+import { canReturn, type Role, type Walker, type RoleEvents, type Send } from './role.ts';
 
 const HISTORY = 240;
 /** Errors smaller than this are rounding, not mistakes. */
@@ -18,6 +19,8 @@ const CAR_SNAP = 5;
 /** Share of a car's error fixed by each snapshot. All of it at once would overshoot, as several are always in flight. */
 const CAR_GAIN = 0.25;
 const MAX_AHEAD = 9;
+/** Traffic that has not been mentioned for this many ticks has driven out of range. */
+const FORGET = 100;
 
 interface Moment { x: number; y: number; z: number; car: number; state: LocomotionState }
 
@@ -37,6 +40,9 @@ export class ClientRole implements Role {
   targets = 0;
   drops: CashDrop[] = [];
   scoreList: Score[] = [];
+  jobs: Job[] = [];
+  private readonly folk = new Map<number, Walker & { seen: number; ax: number; az: number; turn: number }>();
+  private readonly carSeen = new Map<number, number>();
   private readonly fighters = new Map<number, CombatState>();
   private readonly effects: Effect[] = [];
   /** Effects waiting for the moment they belong to, since others are shown slightly in the past. */
@@ -57,6 +63,7 @@ export class ClientRole implements Role {
     private readonly send: Send, private readonly events: RoleEvents, private readonly now: () => number = () => performance.now(),
   ) {
     this.lastHeard = now();
+    world.autopilot.clear();
   }
 
   /** Introduces this player. Call once the link to the host is open. */
@@ -78,13 +85,24 @@ export class ClientRole implements Role {
     return true;
   }
 
+  get time(): number {
+    return this.newest + Math.min(60, Math.round((this.now() - this.lastHeard) * 0.06));
+  }
+  get walkers(): Iterable<Walker> { return this.folk.values(); }
+  startJob(again: boolean): void {
+    this.send(this.hostId, 'events', JSON.stringify({ t: 'job', do: again ? 'retry' : 'start' }));
+  }
+  quitJob(): void {
+    this.send(this.hostId, 'events', JSON.stringify({ t: 'job', do: 'quit' }));
+  }
+
   takeEffects(): Effect[] {
     return this.effects.splice(0);
   }
 
   /** What this player would need to become the host. */
   handover(): Handover {
-    return { pvp: this.pvp, pickups: this.pickups, targets: this.targets, drops: this.drops, fighters: this.fighters, scores: this.scoreList };
+    return { pvp: this.pvp, pickups: this.pickups, targets: this.targets, drops: this.drops, fighters: this.fighters, scores: this.scoreList, jobs: this.jobs, tick: this.time, folk: [...this.folk.values()].map(({ n, x, z, facing, speed, state }) => ({ n, x, z, facing, speed, state })) };
   }
 
   say(text: string): void {
@@ -98,6 +116,8 @@ export class ClientRole implements Role {
       const e = parseEvent(data);
       if (e?.t === 'chat') this.events.chat(e.from, e.text);
       if (e?.t === 'out') this.events.out(e.who, e.by, e.cause);
+      if (e?.t === 'jobs') this.jobs = e.jobs;
+      if (e?.t === 'result') this.events.result(e.result);
       if (e?.t === 'scores') this.scoreList = e.scores;
       if (e?.t === 'roster' && e.epoch === this.epoch) {
         this.roster = e.players;
@@ -127,7 +147,7 @@ export class ClientRole implements Role {
     }
     this.showOthers();
     // Getting in and out waits for the host, so two people can never take the same car.
-    const attack = this.ready ? world.control(me, input, false) : null;
+    const attack = this.ready ? world.control(me, holdStill(this.jobs, me.id, input), false) : null;
     if (attack) this.showOwn(attack, input, n);
     world.step();
     this.remember(n);
@@ -188,8 +208,13 @@ export class ClientRole implements Role {
     this.applyPlayers(s);
     const driven = new Set(s.players.map((p) => p.car));
     for (const c of s.cars) this.applyCar(c, s, full, driven.has(c.i));
+    if (s.folk) this.applyFolk(s.folk, s.tick);
     this.world.cars.forEach((car, i) => {
-      if (driven.has(i) || !car.remote) return;
+      if (car.npc && s.tick - (this.carSeen.get(i) ?? 0) > FORGET) {
+        car.vanish();
+        this.carTracks.delete(i);
+      }
+      if (driven.has(i) || !car.remote || car.npc) return;
       // The driver got out, so this car belongs to the local simulation again.
       car.setRemote(false);
       const last = this.carTracks.get(i)?.latest;
@@ -237,13 +262,21 @@ export class ClientRole implements Role {
   private applyCar(c: CarState, s: Snapshot, full: boolean, drivenByOther: boolean): void {
     const car = this.world.cars[c.i];
     if (!car) return;
+    this.carSeen.set(c.i, s.tick);
+    if (isGone(c.py)) {
+      this.carTracks.delete(c.i);
+      return car.write(c);
+    }
+    const arrived = car.gone;
+    if (arrived) car.write(c);
     car.health = c.health;
-    if (drivenByOther) {
+    car.npc = c.npc;
+    if (drivenByOther || c.npc) {
       let track = this.carTracks.get(c.i);
       if (!track) {
         this.carTracks.set(c.i, (track = new Track()));
         // Start from what is on screen, so the car does not jump back in time when someone gets in.
-        if (!full) track.add(s.tick - 6, car.read(c.i));
+        if (!full && !arrived) track.add(s.tick - 6, car.read(c.i));
       }
       track.add(s.tick, c);
       car.setRemote(true);
@@ -323,12 +356,36 @@ export class ClientRole implements Role {
   private fillGaps(s: Snapshot): void {
     for (const c of s.cars) {
       const car = this.world.cars[c.i];
-      if (car && !car.remote && !c.awake && car.body.isSleeping() && Math.hypot(car.position.x - c.px, car.position.z - c.pz) > 0.5) car.write(c);
+      if (car && isGone(c.py) && !car.gone) car.write(c);
+      else if (car && !car.gone && !car.remote && !c.awake && car.body.isSleeping() && Math.hypot(car.position.x - c.px, car.position.z - c.pz) > 0.5) car.write(c);
+    }
+  }
+
+  private applyFolk(list: Folk[], tick: number): void {
+    for (const f of list) {
+      const known = this.folk.get(f.n);
+      if (known && Math.hypot(known.x - f.x, known.z - f.z) < 6) Object.assign(known, { ax: f.x, az: f.z, turn: f.facing, speed: f.speed, state: f.state, seen: tick });
+      else this.folk.set(f.n, { ...f, y: footing(f.x, f.z), ax: f.x, az: f.z, turn: f.facing, seen: tick });
+    }
+    for (const [n, f] of this.folk) if (f.seen !== tick) this.folk.delete(n);
+  }
+
+  /** Walks everyone on between updates, easing towards where the host last saw them. */
+  private strollOthers(): void {
+    for (const f of this.folk.values()) {
+      const go = f.state === 'down' ? 0 : f.speed * TICK_DT;
+      f.ax += Math.sin(f.turn) * go;
+      f.az += Math.cos(f.turn) * go;
+      f.x += (f.ax - f.x) * 0.15;
+      f.z += (f.az - f.z) * 0.15;
+      f.facing += wrapAngle(f.turn - f.facing) * 0.2;
+      f.y = footing(f.x, f.z);
     }
   }
 
   /** Places everyone else where they were a moment ago, between two known states. */
   private showOthers(): void {
+    this.strollOthers();
     const tick = (this.view = this.playout.advance(this.now()));
     this.later = this.later.filter((l) => {
       if (l.at > tick) return true;

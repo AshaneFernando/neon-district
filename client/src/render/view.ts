@@ -3,6 +3,7 @@ import { CSM } from 'three/addons/csm/CSM.js';
 import { BloomEffect, EffectComposer, EffectPass, RenderPass, SMAAEffect, ToneMappingEffect, ToneMappingMode } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import type { Preset } from '../core/quality.ts';
+import { extensionOf } from './extend.ts';
 import { daylightAt, type Daylight } from './daylight.ts';
 import { Sky } from './sky.ts';
 
@@ -84,6 +85,11 @@ export class View {
     if (!this.csm || this.patched.has(m) || !('envMap' in m)) return;
     this.patched.add(m);
     this.csm.setupMaterial(m);
+    const own = extensionOf(m), shadows = m.onBeforeCompile;
+    if (own) m.onBeforeCompile = (shader, renderer) => {
+      shadows.call(m, shader, renderer);
+      own(shader);
+    };
     m.needsUpdate = true;
   }
 
@@ -179,6 +185,13 @@ export class View {
     sun.shadow.normalBias = 0.05;
     this.scene.add(sun, sun.target);
     this.sun = sun;
+    // Removing the cascades also removed our own changes to these materials.
+    this.scene.traverse((o) => {
+      const m = (o as Mesh).material as Material | undefined, own = m && !Array.isArray(m) ? extensionOf(m) : null;
+      if (!m || !own) return;
+      m.onBeforeCompile = own;
+      m.needsUpdate = true;
+    });
     this.applyLight();
   }
 

@@ -12,6 +12,9 @@ const DAMPING = 0.55;
 const GRAVITY = 9.81;
 const REVERSE_SPEED = 11;
 export const LIMPING = 0.35;
+const GONE_Y = -60;
+/** Anything below this is a car that is not in the world. */
+export const isGone = (y: number): boolean => y < -40;
 
 export interface Wheel { x: number; z: number; front: boolean; grounded: boolean; /** Centre height relative to the body. */ y: number; spin: number; slip: number }
 
@@ -36,11 +39,16 @@ export class VehicleBody {
   remote = false;
   /** Drawn this far from the true position, fading out, so network corrections do not show as jumps. */
   readonly offset = new Vector3();
+  /** Driven by the city's own traffic. */
+  npc = false;
+  /** Waiting out of the world until traffic needs it. */
+  gone = false;
   private upsideDown = 0;
   private readonly lastVelocity = new Vector3();
   private readonly ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
 
-  constructor(private readonly physics: Physics, readonly kind: VehicleKind, private readonly home: Vec3, private readonly homeYaw: number) {
+  /** @param spare Part of the traffic pool: it has no parking space of its own. */
+  constructor(private readonly physics: Physics, readonly kind: VehicleKind, private readonly home: Vec3, private readonly homeYaw: number, readonly spare = false) {
     const s = (this.spec = VEHICLES[kind]);
     this.body = physics.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(home.x, home.y + RIDE_HEIGHT + 0.05, home.z).setRotation({ x: 0, y: Math.sin(homeYaw / 2), z: 0, w: Math.cos(homeYaw / 2) })
@@ -57,6 +65,29 @@ export class VehicleBody {
     this.capture();
     this.previousPosition.copy(this.position);
     this.previousRotation.copy(this.rotation);
+    if (spare) this.vanish();
+  }
+
+  /** Takes the car out of the world. */
+  vanish(): void {
+    this.setRemote(false);
+    this.place({ x: this.home.x, y: GONE_Y, z: this.home.z }, 0);
+    this.body.setEnabled(false);
+    this.gone = true;
+    this.npc = this.braking = false;
+    this.speed = this.steer = 0;
+    this.health = 1;
+  }
+
+  /** Puts a spare car on the road, already rolling. */
+  appear(at: Vec3, yaw: number, speed = 0): void {
+    this.gone = false;
+    this.health = 1;
+    this.body.setEnabled(true);
+    this.place({ x: at.x, y: at.y + RIDE_HEIGHT + 0.05, z: at.z }, yaw);
+    this.body.setLinvel({ x: Math.sin(yaw) * speed, y: 0, z: Math.cos(yaw) * speed }, true);
+    this.lastVelocity.set(Math.sin(yaw) * speed, 0, Math.cos(yaw) * speed);
+    this.speed = speed;
   }
 
   /** Pass null when nobody is driving. */
@@ -65,7 +96,7 @@ export class VehicleBody {
     this.previousRotation.copy(this.rotation);
     this.offset.multiplyScalar(0.9);
     this.impact = 0;
-    if (this.remote) return;
+    if (this.remote || this.gone) return;
     if (!input && this.body.isSleeping()) {
       if (new Vector3(0, 1, 0).applyQuaternion(this.rotation).y < 0.35) this.setUpright();
       return;
@@ -161,7 +192,7 @@ export class VehicleBody {
 
   /** Call after the physics step. */
   capture(): void {
-    if (this.remote || this.body.isSleeping()) return;
+    if (this.remote || this.gone || this.body.isSleeping()) return;
     this.position.copy(this.body.translation() as Vector3);
     this.rotation.copy(this.body.rotation() as Quaternion);
     const v = new Vector3().copy(this.body.linvel() as Vector3);
@@ -172,11 +203,16 @@ export class VehicleBody {
   /** Everything another computer needs to continue this car. */
   read(i: number): CarState {
     const { position: p, rotation: q } = this, v = this.body.linvel(), w = this.body.angvel();
-    return { i, px: p.x, py: p.y, pz: p.z, x: q.x, y: q.y, z: q.z, w: q.w, vx: v.x, vy: v.y, vz: v.z, wx: w.x, wy: w.y, wz: w.z, steer: this.steer, braking: this.braking, awake: !this.body.isSleeping(), health: this.health };
+    return { i, px: p.x, py: p.y, pz: p.z, x: q.x, y: q.y, z: q.z, w: q.w, vx: v.x, vy: v.y, vz: v.z, wx: w.x, wy: w.y, wz: w.z, steer: this.steer, braking: this.braking, awake: !this.gone && !this.body.isSleeping(), health: this.health, npc: this.npc };
   }
 
   /** Continues from a state sent by the host. The visible car glides there unless it is far away. */
   write(s: CarState): void {
+    if (isGone(s.py)) {
+      if (!this.gone) this.vanish();
+      return;
+    }
+    if (this.gone) this.appear({ x: s.px, y: s.py, z: s.pz }, 0);
     const before = this.position.clone();
     const q = new Quaternion(s.x, s.y, s.z, s.w).normalize();
     this.body.setTranslation({ x: s.px, y: s.py, z: s.pz }, s.awake);
@@ -253,6 +289,7 @@ export class VehicleBody {
   }
 
   returnHome(): void {
+    if (this.spare) return this.vanish();
     this.health = 1;
     this.place({ x: this.home.x, y: this.home.y + RIDE_HEIGHT + 0.05, z: this.home.z }, this.homeYaw);
   }

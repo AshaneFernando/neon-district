@@ -1,3 +1,4 @@
+import { MISSIONS, type Spot } from './missions.ts';
 import { Rng } from './rng.ts';
 
 /**
@@ -183,7 +184,8 @@ function furnishRoads(roads: Road[], rng: Rng, props: Prop[], parking: Parking[]
       // The arm reaches over the road. At yaw 0 it points along +X.
       const yaw = road.along === 'x' ? (side > 0 ? Math.PI / 2 : -Math.PI / 2) : side > 0 ? Math.PI : 0;
       props.push({ kind: 'lamp', x, y: groundHeight(z) + CITY.kerb, z, yaw, scale: 1, tint: 0xffffff });
-      if (rng.chance(0.18)) {
+      const bench = rng.chance(0.18);
+      if (bench && !nearCrossing(roads, road, t + 5, 6)) {
         const bx = road.along === 'x' ? t + 5 : road.at + side * (road.width / 2 + 2), bz = road.along === 'x' ? road.at + side * (road.width / 2 + 2) : t + 5;
         props.push({ kind: 'bench', x: bx, y: groundHeight(bz) + CITY.kerb, z: bz, yaw: yaw + Math.PI / 2, scale: 1, tint: 0xffffff });
       }
@@ -195,6 +197,13 @@ function furnishRoads(roads: Road[], rng: Rng, props: Prop[], parking: Parking[]
       }
     }
   }
+}
+
+/** Turns a described place into a point: in the nearer lane, at the kerb, or where a car parks. */
+export function spotAt(s: Spot, where: 'road' | 'kerb' | 'parked'): { x: number; z: number } {
+  const [z, width] = ROADS_X[s.row]!, x0 = ROADS_Z[s.col]![0], x1 = ROADS_Z[s.col + 1]![0];
+  const x = x0 + (x1 - x0) * (s.along ?? 0.5), off = where === 'road' ? (width > 12 ? 3.2 : 2.1) : where === 'kerb' ? width / 2 + 1 : width / 2 - 1.15;
+  return { x: x + (where === 'parked' ? s.side * 11 : 0), z: z + s.side * off };
 }
 
 let cached: City | null = null;
@@ -211,6 +220,13 @@ export function generateCity(): City {
     else fillBlock(b, rng, buildings, props);
   }
   furnishRoads(roads, rng, props, parking);
+  // Stops are kept clear, and a suitable car waits at the start of every job.
+  const stops = MISSIONS.flatMap((m) => [spotAt(m.start, 'parked'), spotAt(m.start, 'road'), ...(m.kind === 'delivery' ? m.stops.map((s) => spotAt(s.at, 'road')) : [])]);
+  // Races line up behind the start.
+  for (const m of MISSIONS) if (m.kind === 'race') for (const back of [12, 24, 36]) stops.push({ ...spotAt(m.start, 'road'), x: spotAt(m.start, 'road').x - m.start.side * back });
+  const open = parking.filter((p) => stops.every((s) => Math.hypot(p.x - s.x, p.z - s.z) > 13));
+  parking.splice(0, parking.length, ...open);
+  MISSIONS.forEach((m, i) => parking.push({ kind: m.car, ...spotAt(m.start, 'parked'), y: groundHeight(ROADS_X[m.start.row]![0]), yaw: m.start.side * (Math.PI / 2), tint: CAR_TINTS[i % CAR_TINTS.length]! }));
   // Three cars beside the first spawn point, one of each kind.
   (['coupe', 'hatchback', 'van'] as const).forEach((kind, i) => parking.push({ kind, x: -8 + i * 9, y: 0, z: 104 - 5.85, yaw: -Math.PI / 2, tint: [0xc8452e, 0xd8a531, 0xe8e4da][i]! }));
   const spawns = [

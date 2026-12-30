@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import {
-  CITY, createCombat, emptyInput, EYE, limitInput, stepCombat, type Attack, type City, type CombatState, type DriveInput, type InputFrame, type Point,
+  CITY, createCombat, emptyInput, EYE, isRival, SPARE_CARS, limitInput, stepCombat, type Attack, type City, type CombatState, type DriveInput, type InputFrame, type Point,
 } from '@calder/shared';
 import { CharacterBody, type Physics, type Vec3 } from '../physics/physics.ts';
 import { VehicleBody } from '../physics/vehicleBody.ts';
@@ -11,6 +11,8 @@ const EXIT_SPEED = 6;
 const REACH = 1.5;
 /** Slower than this, a car just stops against people instead of knocking them aside. */
 const SHOVE_SPEED = 1.5;
+/** A car in traffic can only be taken while it is slower than this. */
+const JACK_SPEED = 4;
 
 export interface Player {
   readonly id: number;
@@ -41,8 +43,11 @@ export class World {
   /** People hit by moving cars this tick. */
   readonly struck: { player: Player; car: number; speed: number }[] = [];
 
+  /** What the city's own drivers are doing, by car. */
+  readonly autopilot = new Map<number, DriveInput>();
+
   constructor(readonly physics: Physics, readonly city: City) {
-    this.cars = city.parking.map((p) => new VehicleBody(physics, p.kind, p, p.yaw));
+    this.cars = [...city.parking.map((p) => new VehicleBody(physics, p.kind, p, p.yaw)), ...SPARE_CARS.map((c, i) => new VehicleBody(physics, c.kind, { x: i * 8, y: 0, z: 0 }, 0, true))];
   }
 
   add(id: number, remote: boolean, at: Spawn = this.freeSpawn(this.city.spawns[0]!)): Player {
@@ -72,6 +77,11 @@ export class World {
     return this.cars[p.car]?.position ?? p.body.position;
   }
 
+  /** Real people, without rival couriers. */
+  get people(): Player[] {
+    return [...this.players.values()].filter((p) => !isRival(p.id));
+  }
+
   driverOf(car: number): Player | undefined {
     for (const p of this.players.values()) if (p.car === car) return p;
     return undefined;
@@ -82,7 +92,7 @@ export class World {
     let found = -1, best = REACH;
     this.cars.forEach((car, i) => {
       const p = car.position;
-      if (Math.abs(p.x - at.x) > 6 || Math.abs(p.z - at.z) > 6 || Math.abs(p.y - at.y) > 2 || this.driverOf(i)) return;
+      if (Math.abs(p.x - at.x) > 6 || Math.abs(p.z - at.z) > 6 || Math.abs(p.y - at.y) > 2 || car.gone || (car.npc && Math.abs(car.speed) > JACK_SPEED) || this.driverOf(i)) return;
       const local = new Vector3(at.x, p.y, at.z).sub(p).applyQuaternion(car.rotation.clone().invert());
       const gap = Math.hypot(Math.max(0, Math.abs(local.x) - car.spec.width / 2), Math.max(0, Math.abs(local.z) - car.spec.length / 2));
       if (gap < best) {
@@ -151,10 +161,10 @@ export class World {
       if (p.car >= 0) drivers.set(p.car, p);
       p.body.fadeOffset();
     }
-    this.cars.forEach((car, i) => car.tick(drivers.get(i)?.drive ?? null));
+    this.cars.forEach((car, i) => car.tick(drivers.get(i)?.drive ?? this.autopilot.get(i) ?? null));
     this.physics.step();
     this.cars.forEach((car, i) => {
-      if (car.remote) return;
+      if (car.remote || car.gone) return;
       car.capture();
       if (car.position.y >= CITY.waterLevel + 0.4) return;
       const driver = drivers.get(i);
