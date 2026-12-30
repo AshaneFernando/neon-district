@@ -1,6 +1,9 @@
-import { cleanName } from '@calder/shared';
+import { cleanName, type VoiceChannel } from '@calder/shared';
 import { platform } from './platform.ts';
 import type { PresetName } from './quality.ts';
+
+/** Raised when the terms change enough that players must be asked again. 2 added voice. */
+export const TERMS = 2;
 
 export interface Settings {
   quality: 'auto' | PresetName;
@@ -13,11 +16,21 @@ export interface Settings {
   name: string;
   /** Text and voice chat stay off until the player has answered the age and terms screen. */
   chat: 'ask' | 'on' | 'off' | 'child';
+  /** Version of the terms this player last agreed to. */
+  terms: number;
+  /** Hold a key to talk, or leave the microphone open. */
+  voiceMode: 'push' | 'open';
+  voiceChannel: VoiceChannel;
+  voiceVolume: number;
+  /** Whether nearby voices come from the direction of the speaker. */
+  voiceAround: boolean;
+  /** Preferred microphone, or empty for the usual one. */
+  micId: string;
   /** How well this device could host, from the hosting test, or null when never tested. */
   hostScore: number | null;
 }
 
-const DEFAULTS: Settings = { quality: 'auto', autoPreset: null, sensitivity: 1, invertY: false, volume: 0.7, showStats: true, name: '', chat: 'ask', hostScore: null };
+const DEFAULTS: Settings = { quality: 'auto', autoPreset: null, sensitivity: 1, invertY: false, volume: 0.7, showStats: true, name: '', chat: 'ask', terms: 0, voiceMode: 'push', voiceChannel: 'near', voiceVolume: 1, voiceAround: true, micId: '', hostScore: null };
 
 export function loadSettings(): Settings {
   const s = platform.load('settings', DEFAULTS);
@@ -26,6 +39,11 @@ export function loadSettings(): Settings {
   if (!(s.sensitivity >= 0.2 && s.sensitivity <= 3)) s.sensitivity = 1;
   if (!(s.volume >= 0 && s.volume <= 1)) s.volume = DEFAULTS.volume;
   if (!['ask', 'on', 'off', 'child'].includes(s.chat)) s.chat = 'ask';
+  if (s.voiceMode !== 'open') s.voiceMode = 'push';
+  if (s.voiceChannel !== 'room') s.voiceChannel = 'near';
+  if (!(s.voiceVolume >= 0 && s.voiceVolume <= 2)) s.voiceVolume = DEFAULTS.voiceVolume;
+  if (typeof s.micId !== 'string') s.micId = '';
+  if (!(s.terms >= 0)) s.terms = 0;
   s.name = s.name ? cleanName(s.name) : '';
   if (!(s.hostScore! >= 0 && s.hostScore! <= 100)) s.hostScore = null;
   return s;

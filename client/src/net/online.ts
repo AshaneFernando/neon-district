@@ -1,4 +1,4 @@
-import { cleanName, type Cause, type InputFrame, type RosterEntry } from '@calder/shared';
+import { cleanName, parseEvent, type Cause, type GameEvent, type InputFrame, type RosterEntry } from '@calder/shared';
 import type { Player, World } from '../sim/world.ts';
 import { api, ApiError } from './api.ts';
 import { ClientRole } from './client.ts';
@@ -23,7 +23,10 @@ function requireConnections(): void {
 }
 
 export interface ChatLine { from: number; name: string; text: string }
+export type VoiceNews = Extract<GameEvent, { t: 'voice' }>;
 export interface OnlineEvents {
+  /** A player's voice settings changed, or they left (null). */
+  voice: (from: number, news: VoiceNews | null) => void;
   /** Something shown in the room list changed. */
   changed: () => void;
   chat: (line: ChatLine) => void;
@@ -89,7 +92,12 @@ export class Online {
         open: (id) => {
           if (this.role instanceof ClientRole && id === this.role.hostId) this.role.hello();
         },
-        message: (from, data) => { if (this.room) this.role.receive(from, data); },
+        message: (from, data) => {
+          // Voice settings go straight between players, so they reach everyone whoever is hosting.
+          const event = typeof data === 'string' ? parseEvent(data) : null;
+          if (event?.t === 'voice') this.events.voice(from, event);
+          else if (this.room) this.role.receive(from, data);
+        },
         left: (id) => this.left(id),
         status: (text) => this.events.notice(text),
         ended: (reason) => {
@@ -138,6 +146,7 @@ export class Online {
     if (this.role instanceof HostRole) this.role.removeGuest(id);
     this.pings.delete(id);
     this.blocked.delete(id);
+    this.events.voice(id, null);
   }
 
   private rosterChanged(): void {

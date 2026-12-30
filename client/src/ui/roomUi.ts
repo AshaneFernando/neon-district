@@ -1,13 +1,15 @@
 import { CHAT_LIMIT, CODE_LENGTH, NAME_LIMIT, parseCode, REPORT_LINES, type ReportReason } from '@calder/shared';
 import { platform } from '../core/platform.ts';
-import { saveSettings, type Settings } from '../core/settings.ts';
+import { saveSettings, TERMS, type Settings } from '../core/settings.ts';
 import { api } from '../net/api.ts';
 import { HostRole } from '../net/host.ts';
 import type { ChatLine, Online } from '../net/online.ts';
 import { tintFor } from '../player/crowd.ts';
+import type { Voice } from '../voice/voice.ts';
 import type { Ui } from './ui.ts';
+import { VoiceUi } from './voiceUi.ts';
 
-const REASONS: Record<ReportReason, string> = { harassment: 'Bullying or harassment', hate: 'Hate speech', sexual: 'Sexual content', threat: 'Threats', cheating: 'Cheating', other: 'Something else' };
+const REASONS: Record<ReportReason, string> = { harassment: 'Bullying or harassment', hate: 'Hate speech', sexual: 'Sexual content', threat: 'Threats', voice: 'Something said in voice chat', cheating: 'Cheating', other: 'Something else' };
 
 export const ROOM_HTML = `
 <div class="notice" role="status"></div>
@@ -29,12 +31,13 @@ export const ROOM_HTML = `
 <div class="screen terms" role="dialog" aria-label="Before you chat" hidden>
   <div class="panel">
     <h2>Before you chat</h2>
-    <p>Chat is only for people aged 13 or over.</p>
+    <p>Text and voice chat are only for people aged 13 or over.</p>
     <ul>
       <li>Be decent. No bullying, hate, threats or sexual content.</li>
       <li>Never share your full name, address, phone number or passwords.</li>
       <li>You can block or report anyone from the menu.</li>
-      <li>Messages go to everyone in the room and are not kept. If you report someone, up to ${REPORT_LINES} of their recent messages and both room names are saved so the report can be reviewed.</li>
+      <li>Voice is never recorded by the game, but the people who hear you could record it.</li>
+      <li>Messages go to everyone in the room and are not kept. If you report someone, up to ${REPORT_LINES} of their recent messages and both room names are saved so the report can be reviewed. <a href="privacy.html" target="_blank" rel="noopener">More about privacy</a></li>
     </ul>
     <div class="buttons"><button class="agree">I'm 13 or over and I agree</button><button class="child">I'm under 13</button><button class="later">Not now</button></div>
   </div>
@@ -43,7 +46,7 @@ export const ROOM_HTML = `
   <form class="panel">
     <h2>Report <span></span></h2>
     <label class="field">What happened? <select name="reason">${Object.entries(REASONS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
-    <p>Their recent messages are sent with the report. They will also be blocked for you.</p>
+    <p>Their recent chat messages are sent with the report. Voice is not recorded, so none is included. They will also be blocked for you.</p>
     <div class="buttons"><button class="primary">Send report</button><button type="button" class="cancel">Cancel</button></div>
     <p class="trouble" role="alert"></p>
   </form>
@@ -76,11 +79,13 @@ const colour = (id: number): string => `#${tintFor(id).toString(16).padStart(6, 
 export class RoomUi {
   private noticeTimer = 0;
   private afterTerms: (() => void) | null = null;
+  private wantsText = true;
   private reporting = 0;
   private readonly input: HTMLInputElement;
   private readonly form: HTMLFormElement;
+  readonly voiceUi: VoiceUi;
 
-  constructor(private readonly ui: Ui, private readonly settings: Settings, private readonly online: Online, private readonly hooks: RoomUiHooks) {
+  constructor(private readonly ui: Ui, private readonly settings: Settings, private readonly online: Online, private readonly voice: Voice, private readonly hooks: RoomUiHooks) {
     const get = <T extends HTMLElement>(s: string): T => ui.get(s) as T;
     this.input = get('.chat input');
     this.form = get('.chat form');
@@ -117,7 +122,12 @@ export class RoomUi {
       void this.sendReport(get<HTMLSelectElement>('.report select').value as ReportReason);
     });
     get('.report .cancel').addEventListener('click', () => (get('.report').hidden = true));
+    this.voiceUi = new VoiceUi(ui, settings, online, voice, (then) => (this.agreed ? then() : this.askTerms(then, false)));
     this.refresh();
+  }
+
+  private get agreed(): boolean {
+    return this.settings.terms >= TERMS && this.settings.chat !== 'child';
   }
 
   /** Fills in a code from an invitation link. */
@@ -186,8 +196,10 @@ export class RoomUi {
     this.hooks.typing(false);
   }
 
-  private askTerms(then: () => void): void {
+  /** @param text Whether text chat should be turned on too if it was turned off before. */
+  private askTerms(then: () => void, text = true): void {
     this.afterTerms = then;
+    this.wantsText = text;
     this.hooks.typing(true);
     this.ui.get('.terms').hidden = false;
     // No answer is highlighted, so nobody agrees or gives an age by pressing Enter.
@@ -195,8 +207,14 @@ export class RoomUi {
   }
 
   private answer(chat: 'on' | 'child' | 'ask'): void {
-    this.settings.chat = chat;
-    saveSettings(this.settings);
+    const { settings } = this;
+    if (chat === 'child') settings.chat = 'child';
+    if (chat === 'on') {
+      settings.terms = TERMS;
+      if (this.wantsText || settings.chat === 'ask') settings.chat = 'on';
+    }
+    saveSettings(settings);
+    if (chat === 'child') this.voice.disable();
     this.ui.get('.terms').hidden = true;
     this.hooks.typing(false);
     this.refresh();
@@ -222,6 +240,7 @@ export class RoomUi {
     this.ui.setControl(online.role.kind === 'host', room !== null);
     this.ui.get('.chat').hidden = !room || settings.chat !== 'on';
     this.ui.get('.talk').hidden = !room;
+    this.voiceUi.refresh();
     if (!room) this.ui.get('.chat ol').replaceChildren();
     const panel = this.ui.get('.room-panel');
     panel.hidden = !room;
@@ -230,9 +249,9 @@ export class RoomUi {
     code.append(el('strong', room.code));
     const actions = el('div', '', 'buttons');
     actions.append(button('Copy invite link', () => void this.copyInvite(room.code)));
-    if (settings.chat !== 'child') actions.append(button(settings.chat === 'on' ? 'Turn chat off' : 'Turn chat on', () => {
-      if (settings.chat === 'on') {
-        settings.chat = 'off';
+    if (settings.chat !== 'child') actions.append(button(settings.chat === 'on' ? 'Turn text chat off' : 'Turn text chat on', () => {
+      if (settings.chat === 'on' || this.agreed) {
+        settings.chat = settings.chat === 'on' ? 'off' : 'on';
         saveSettings(settings);
         this.refresh();
       } else this.askTerms(() => undefined);
@@ -254,13 +273,22 @@ export class RoomUi {
     row.dataset.id = String(id);
     label.style.setProperty('--who', colour(id));
     row.append(label, el('small', this.notes(id)));
+    const { voice } = this, blocked = online.blocked.has(id);
+    if (!mine && voice.on && !blocked) row.append(button(voice.muted.has(id) ? 'Unmute' : 'Mute', () => voice.mute(id, !voice.muted.has(id))));
     if (!mine) row.append(button(online.blocked.has(id) ? 'Unblock' : 'Block', () => online.block(id, !online.blocked.has(id))), button('Report', () => this.openReport(id, name)));
+    if (!mine && voice.on && !blocked && !voice.muted.has(id)) {
+      const volume = el('label', 'Voice volume ', 'their-volume'), range = el('input');
+      Object.assign(range, { type: 'range', min: '0', max: '2', step: '0.1', value: String(voice.volumes.get(id) ?? 1), ariaLabel: `Voice volume of ${name}` });
+      range.addEventListener('input', () => voice.volumes.set(id, Number(range.value)));
+      volume.append(range);
+      row.append(volume);
+    }
     return row;
   }
 
   private notes(id: number): string {
     const { online } = this, mine = id === online.me.id;
-    return [mine ? 'you' : '', id === online.room?.host ? 'host' : '', !mine && online.pings.has(id) ? `${online.pings.get(id)} ms` : ''].filter(Boolean).join(', ');
+    return [mine ? 'you' : '', id === online.room?.host ? 'host' : '', !mine && online.pings.has(id) ? `${online.pings.get(id)} ms` : '', this.voice.hasMic(id) ? 'voice on' : ''].filter(Boolean).join(', ');
   }
 
   /** Changes only the numbers, so buttons keep their focus. */

@@ -214,15 +214,15 @@ Health is 100, regenerating slowly after 6 seconds without damage, up to 50. Arm
 
 ## 6. Voice
 
-- The microphone track joins existing peer connections when a player first enables voice. Permission is requested only then. Denial leaves everything else working.
-- Opus at about 32 kbps with echo cancellation, noise suppression and auto gain. Mesh upload is about 7 x 40 kbps = **280 kbps**.
-- **Proximity:** each remote stream runs through a gain node and a `PannerNode` at the speaker's position. Senders also stop transmitting to players well out of range, saving data and preventing eavesdropping by a modified client.
+- Every connection has a place for voice from the start, carrying nothing. The microphone is attached when a player turns voice on, and permission is requested only then. Voice starts off in every new room. Denial leaves everything else working.
+- Opus at about 32 kbps with echo cancellation, noise suppression and auto gain. Mesh upload is about 7 x 40 kbps = **280 kbps** (measured in M5: 35 to 42 kbps per listener while talking, nothing otherwise).
+- **Proximity:** each remote stream runs through a gain node and a `PannerNode` at the speaker's position. Full volume within 4 m, silent beyond 40 m. Senders also stop transmitting to players out of range, saving data and preventing eavesdropping by a modified client.
 - **Room channel:** same stream, no panner. The sender signals the active channel.
-- **Mute** is local. **Block** also hides text chat and stops your audio being sent to that player.
+- **Mute** is local, and asks the other side to stop sending. **Block** also hides text chat and stops your audio being sent to that player.
 - Audio unlocks on first gesture. Device changes swap the track without reconnecting. Dropped links use ICE restart.
 - **Reports** store room ID, player IDs, reason and time. No audio is recorded.
 
-Known risk: browser echo cancellation can be weaker when voice is played through Web Audio, especially on phone speakers. Push-to-talk is the default, and proximity voice falls back to volume-only attenuation on devices that echo.
+Known risk: browser echo cancellation can be weaker when voice is played through Web Audio, especially on phone speakers. Push-to-talk is the default, and a setting turns off direction and keeps only volume, for devices that echo.
 
 ---
 

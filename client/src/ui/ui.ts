@@ -4,15 +4,17 @@ import type { Settings } from '../core/settings.ts';
 import type { TouchUi } from '../input/controls.ts';
 import { FIGHT_HTML } from './fightUi.ts';
 import { ROOM_HTML } from './roomUi.ts';
+import { VOICE_HTML, VOICE_HUD } from './voiceUi.ts';
 
 const HTML = `
 <div class="stats" hidden></div>
-<div class="help" hidden>WASD move &nbsp; Space jump &nbsp; Shift sprint &nbsp; F car &nbsp; Click attack &nbsp; Right-click aim &nbsp; V kick &nbsp; R reload &nbsp; Q weapons &nbsp; Tab scores &nbsp; P passive &nbsp; T chat &nbsp; Esc menu</div>
+<div class="help" hidden>WASD move &nbsp; Space jump &nbsp; Shift sprint &nbsp; F car &nbsp; Click attack &nbsp; Right-click aim &nbsp; V kick &nbsp; R reload &nbsp; Q weapons &nbsp; Tab scores &nbsp; P passive &nbsp; T chat &nbsp; B talk &nbsp; Esc menu</div>
 <div class="prompt" role="status" hidden></div>
 <div class="speed" hidden><b></b> km/h</div>
 <div class="play" hidden>
   <button class="menu touch-only">Menu</button>
   <button class="talk touch-only" hidden>Chat</button>
+  ${VOICE_HUD}
   <div class="stick touch-only"><i></i></div>
   <button class="use touch-only" hidden>Drive</button>
   <button class="jump touch-only">Jump</button>
@@ -33,6 +35,7 @@ const HTML = `
   <div class="panel">
     <h2>Paused</h2>
     <div class="room-panel" hidden></div>
+    ${VOICE_HTML}
     <label class="row">Graphics quality
       <select name="quality"><option value="auto">Automatic</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
     <label class="row"><span>Time of day <output class="clock"></output></span> <input type="range" class="time" min="0" max="23.75" step="0.25"></label>
@@ -43,6 +46,7 @@ const HTML = `
     <label class="row">Show performance figures <input type="checkbox" name="showStats"></label>
     <div class="buttons"><button class="primary resume">Resume</button><button class="respawn">Return to start</button><button class="fullscreen">Fullscreen</button><button class="with-friends">Play with friends</button><button class="host-test">Test hosting</button></div>
     <p class="test-result" role="status" hidden></p>
+    <p><a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p>
   </div>
 </div>
 <div class="screen rotate"><h2>Turn your device sideways</h2><p>Calder Run is played in landscape.</p></div>` + ROOM_HTML;

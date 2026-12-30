@@ -79,7 +79,9 @@ The Pages source must be set to **GitHub Actions** under **Settings, Pages**. Ot
 npx wrangler d1 execute DB --env production --remote --command "UPDATE reports SET reviewed_at = datetime('now') WHERE id = 12"
 ```
 
-Reports contain names and chat messages, so delete them once they are dealt with:
+Voice is never recorded, so a report with the reason `voice` has no evidence of what was said.
+
+Reports contain names and chat messages, and the privacy page promises they are deleted once dealt with, so run this regularly:
 
 ```
 npx wrangler d1 execute DB --env production --remote --command "DELETE FROM reports WHERE reviewed_at < datetime('now', '-90 days')"

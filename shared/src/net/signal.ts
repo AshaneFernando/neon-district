@@ -4,7 +4,7 @@ import { isId, type RosterEntry } from './events.ts';
 const ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 export const CODE_LENGTH = 6;
 export const SIGNAL_LIMIT = 16_000;
-export const REPORT_REASONS = ['harassment', 'hate', 'sexual', 'threat', 'cheating', 'other'] as const;
+export const REPORT_REASONS = ['harassment', 'hate', 'sexual', 'threat', 'voice', 'cheating', 'other'] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
 export const REPORT_LINES = 10;
 

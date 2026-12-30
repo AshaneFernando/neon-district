@@ -19,6 +19,11 @@ export class GameAudio {
   private readonly fight = new Map<FightSound, AudioBuffer>();
   private readonly ear = { at: new Vector3(), right: new Vector3(1, 0, 0) };
 
+  /** Where voices are played, once sound has been allowed. */
+  get output(): AudioContext | null {
+    return this.context;
+  }
+
   setVolume(volume: number): void {
     this.volume = volume;
     if (this.master) this.master.gain.value = volume;

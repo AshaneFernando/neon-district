@@ -138,3 +138,24 @@ body.touch .vitals .cash { font-size: 16px; }
 body.touch .ammo b { font-size: 22px; }
 body.touch .speed { bottom: calc(76px + var(--b)); }
 @media (prefers-reduced-motion: reduce) { .mark.on, .from.on { animation-timing-function: steps(1, end); } }
+
+.panel a { color: var(--sea); pointer-events: auto; }
+h3 { margin: 0; font-size: 19px; }
+.voice-panel { display: grid; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid #ffffff2a; }
+.voice-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.voice-options { display: grid; gap: 10px; }
+.voice-panel select { max-width: 230px; }
+.mic-level { width: 120px; height: 10px; border-radius: 3px; background: #ffffff22; overflow: hidden; }
+.mic-level i { display: block; height: 100%; background: var(--sea); transform: scaleX(0); transform-origin: left; }
+.players li { flex-wrap: wrap; }
+.players li.talking span::before { outline: 3px solid var(--sea); }
+.their-volume { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 0 6px 20px; font-size: 14px; }
+.their-volume input { width: 170px; accent-color: var(--sun); }
+.mic-state { position: absolute; left: calc(14px + var(--l)); bottom: calc(24px + var(--b)); padding: 3px 10px; border-radius: 5px; background: #0d1c2299; font-size: 14px; }
+.mic-state.on { background: var(--sea); color: var(--ink); }
+.voices { position: absolute; left: calc(14px + var(--l)); top: calc(112px + var(--t)); list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; justify-items: start; }
+.voices li { padding: 3px 10px; border-radius: 5px; border-left: 4px solid var(--who); background: #0d1c22a8; }
+.voices li::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--sea); }
+#ui .mic { position: absolute; top: calc(10px + var(--t)); right: calc(188px + var(--r)); min-width: 84px; background: #0d1c22b0; touch-action: none; }
+#ui .mic.on { background: var(--sea); color: var(--ink); }
+body.touch .voices { top: auto; bottom: calc(56px + var(--b)); }

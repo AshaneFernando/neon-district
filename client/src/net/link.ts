@@ -1,3 +1,4 @@
+import { tuneSpeech } from '@calder/shared';
 import type { Channel } from './role.ts';
 
 export interface LinkConditions { delayMs: number; jitterMs: number; loss: number }
@@ -16,7 +17,7 @@ export interface LinkEvents {
   lost: () => void;
 }
 
-/** A direct connection to one other player, with a fast channel and a reliable one. */
+/** A direct connection to one other player, with a fast channel, a reliable one and a place for voice. */
 export class PeerLink {
   readonly pc: RTCPeerConnection;
   open = false;
@@ -24,6 +25,14 @@ export class PeerLink {
   /** The other side's attempt, once heard from. */
   other: string | undefined;
   private readonly channels: Record<Channel, RTCDataChannel>;
+  /**
+   * Agreed from the start but carrying nothing, so turning voice on later needs no new negotiation.
+   * The side that did not start the connection gets it with the first offer.
+   */
+  private voice: RTCRtpTransceiver | undefined;
+  private mic: MediaStreamTrack | null = null;
+  private sent: MediaStreamTrack | null = null;
+  private swapping = false;
   private repairTimer = 0;
   private closed = false;
   /** Candidates that arrive before the description they belong to. */
@@ -55,6 +64,7 @@ export class PeerLink {
       };
       c.onclose = () => this.fail();
     }
+    if (leads) this.voice = this.pc.addTransceiver('audio', { direction: 'sendrecv' });
     if (leads) this.pc.onnegotiationneeded = () => void this.offer();
     this.pc.onicecandidate = (e) => { if (e.candidate) this.tell({ candidate: e.candidate.toJSON() }); };
     this.pc.onconnectionstatechange = () => this.stateChanged();
@@ -63,10 +73,15 @@ export class PeerLink {
   private async offer(): Promise<void> {
     try {
       await this.pc.setLocalDescription();
-      if (this.pc.localDescription) this.tell({ description: this.pc.localDescription.toJSON() });
+      this.describe();
     } catch (error) {
       if (!this.closed) console.warn('Could not start a connection', error);
     }
+  }
+
+  private describe(): void {
+    const d = this.pc.localDescription;
+    if (d) this.tell({ description: { type: d.type, sdp: tuneSpeech(d.sdp) } });
   }
 
   private tell(data: Pick<SignalData, 'description' | 'candidate'>): void {
@@ -89,8 +104,11 @@ export class PeerLink {
       await pc.setRemoteDescription(description);
       for (const c of this.early.splice(0)) await pc.addIceCandidate(c).catch(() => undefined);
       if (description.type === 'offer') {
+        this.voice ??= pc.getTransceivers().find((t) => t.receiver.track.kind === 'audio');
+        if (this.voice) this.voice.direction = 'sendrecv';
         await pc.setLocalDescription();
-        this.tell({ description: pc.localDescription!.toJSON() });
+        this.describe();
+        void this.swap();
       }
     } else if (candidate) {
       if (!pc.remoteDescription) this.early.push(candidate);
@@ -127,6 +145,40 @@ export class PeerLink {
     if (c.readyState !== 'open') return;
     if (typeof data === 'string') c.send(data);
     else c.send(data);
+  }
+
+  /** What the other player is saying. Silent until they talk. */
+  get heard(): MediaStreamTrack | null {
+    return this.voice?.receiver.track ?? null;
+  }
+
+  get speaking(): boolean {
+    return this.mic !== null;
+  }
+
+  /** Sends this sound, or nothing at all when null. */
+  speak(mic: MediaStreamTrack | null): void {
+    if (mic === this.mic) return;
+    this.mic = mic;
+    void this.swap();
+  }
+
+  /** One change at a time, always ending on the latest request. */
+  private async swap(): Promise<void> {
+    if (this.swapping || !this.voice) return;
+    this.swapping = true;
+    try {
+      while (!this.closed && this.sent !== this.mic) {
+        const { mic } = this;
+        await this.voice.sender.replaceTrack(mic);
+        this.sent = mic;
+      }
+    } catch (error) {
+      this.mic = this.sent;
+      if (!this.closed) console.warn('Could not change the microphone on a connection', error);
+    } finally {
+      this.swapping = false;
+    }
   }
 
   /** Round trip in milliseconds, and whether traffic passes through a relay. */

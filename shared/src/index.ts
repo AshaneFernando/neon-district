@@ -15,3 +15,4 @@ export * from './net/inputQueue.ts';
 export * from './net/packets.ts';
 export * from './net/playout.ts';
 export * from './net/signal.ts';
+export * from './net/voice.ts';

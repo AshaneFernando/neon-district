@@ -1,6 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const gpu = { launchOptions: { args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] } };
+/** A made-up microphone that beeps, allowed without asking. */
+const pretendMic = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'];
+const pretendMicFirefox = { 'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': true };
+const gpu = { launchOptions: { args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', ...pretendMic] } };
 
 export default defineConfig({
   testDir: 'e2e',
@@ -14,7 +17,7 @@ export default defineConfig({
   projects: [
     { name: 'chrome', use: { channel: 'chrome', ...gpu }, grepInvert: /@touch|@crowd/ },
     { name: 'edge', use: { channel: 'msedge', ...gpu }, grep: /@smoke/ },
-    { name: 'firefox', use: { browserName: 'firefox' }, grep: /@smoke/ },
+    { name: 'firefox', use: { browserName: 'firefox', launchOptions: { firefoxUserPrefs: pretendMicFirefox } }, grep: /@smoke/ },
     { name: 'webkit', use: { browserName: 'webkit' }, grep: /@smoke/ },
     { name: 'android', use: { ...devices['Pixel 7 landscape'], channel: 'chrome', ...gpu }, grep: /@touch/ },
     // Several players or a speed measurement per test, so these run last and one at a time.

@@ -4,7 +4,7 @@ import { STRIKE_NAMES, WEAPONS, type WeaponName } from '../combat/weapons.ts';
 import { ByteReader, ByteWriter, type Rotation } from './bytes.ts';
 
 /** Raise this when any message changes shape. Rooms refuse players on another version. */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 export const MAX_PLAYERS = 8;
 /** Simulation ticks between snapshots (20 Hz) and between input packets (30 Hz). */
 export const SNAPSHOT_EVERY = 3;

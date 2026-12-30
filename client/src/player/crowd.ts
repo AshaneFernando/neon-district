@@ -10,7 +10,7 @@ export const tintFor = (id: number): number => PLAYER_TINTS[(id - 1) % PLAYER_TI
 const DRAW_DISTANCE = 180;
 const LABEL_DISTANCE = 60;
 
-interface Entry { avatar: Avatar; label: Sprite | null; name: string; car: number }
+interface Entry { avatar: Avatar; label: Sprite | null; talking: Sprite | null; name: string; car: number }
 
 function makeLabel(name: string): Sprite {
   const canvas = document.createElement('canvas');
@@ -33,9 +33,41 @@ function makeLabel(name: string): Sprite {
   return sprite;
 }
 
+let waves: SpriteMaterial | null = null;
+/** Shown above the name of someone who is talking. */
+function makeTalking(): Sprite {
+  if (!waves) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 96;
+    const g = canvas.getContext('2d')!;
+    g.lineCap = 'round';
+    for (const [colour, width] of [['#10232acc', 20], ['#8fc3bd', 10]] as const) {
+      g.strokeStyle = colour;
+      g.lineWidth = width;
+      [[18, 14], [38, 32], [58, 22], [78, 10]].forEach(([x, h]) => {
+        g.beginPath();
+        g.moveTo(x!, 48 - h!);
+        g.lineTo(x!, 48 + h!);
+        g.stroke();
+      });
+    }
+    const map = new CanvasTexture(canvas);
+    map.colorSpace = SRGBColorSpace;
+    waves = new SpriteMaterial({ map, transparent: true, depthWrite: false });
+  }
+  const sprite = new Sprite(waves);
+  // The name it sits above is stretched, so undo that.
+  sprite.scale.set(0.38 / 1.9, 0.38 / 0.356, 1);
+  sprite.position.y = 1;
+  sprite.visible = false;
+  return sprite;
+}
+
 /** Draws every player, on foot or in a car, with names above the others. */
 export class Crowd {
   private readonly entries = new Map<number, Entry>();
+  /** Players to mark as talking. */
+  speaking: ReadonlySet<number> = new Set();
 
   constructor(private readonly scene: Scene, private readonly gltf: GLTF, private readonly world: World, private readonly fleet: Fleet, private readonly prepare: (o: Object3D) => void) {}
 
@@ -45,6 +77,7 @@ export class Crowd {
     for (const p of this.world.players.values()) {
       const e = this.entry(p, p === me ? '' : names.get(p.id) ?? '');
       const { avatar, label } = e;
+      if (e.talking) e.talking.visible = this.speaking.has(p.id);
       if (e.car !== p.car) this.move(e, p);
       if (p.car >= 0) {
         avatar.drive(dt);
@@ -69,7 +102,7 @@ export class Crowd {
   private entry(p: Player, name: string): Entry {
     let e = this.entries.get(p.id);
     if (!e) {
-      e = { avatar: new Avatar(this.gltf, tintFor(p.id)), label: null, name: '', car: -1 };
+      e = { avatar: new Avatar(this.gltf, tintFor(p.id)), label: null, talking: null, name: '', car: -1 };
       this.scene.add(e.avatar.root);
       this.prepare(e.avatar.root);
       this.entries.set(p.id, e);
@@ -79,6 +112,7 @@ export class Crowd {
       e.name = name;
       e.label = makeLabel(name);
       e.label.position.y = 2.15;
+      e.label.add((e.talking = makeTalking()));
       e.avatar.root.add(e.label);
     }
     return e;
@@ -106,7 +140,7 @@ export class Crowd {
     e.label.removeFromParent();
     e.label.material.map?.dispose();
     e.label.material.dispose();
-    e.label = null;
+    e.label = e.talking = null;
   }
 
   private drop(id: number): void {

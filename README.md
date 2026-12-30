@@ -2,7 +2,7 @@
 
 An open-world driving and courier game for desktop and mobile browsers, set in the fictional district of Port Calder. See [PLAN.md](PLAN.md) for the design and milestones, and [ASSETS.md](ASSETS.md) for asset licences.
 
-**Status:** M4, combat, on top of multiplayer rooms for up to 8 players, the city and vehicles.
+**Status:** M5, voice chat, on top of combat, multiplayer rooms for up to 8 players, the city and vehicles.
 
 **Play it:** https://ashanefernando.github.io/neon-district/ (solo only until it is connected to a server, see [DEPLOY.md](DEPLOY.md))
 
@@ -48,11 +48,17 @@ npm run dev:phone    # also prints an address for phones on the same Wi-Fi
 | Scores, in a room | Hold Tab | None yet |
 | Passive mode | P, or the menu | Menu |
 | Chat, in a room | T or Enter | Chat button |
+| Talk, with voice on | Hold B. With an open microphone, B mutes and unmutes | Hold Talk, or tap Mute |
+| Who hears you | N, or the menu | Menu |
 | Menu | Esc | Menu button |
 
 ## Multiplayer
 
 Choose **Play with friends**, create a room, and send the invite link. To try it alone, open the link in a second window. One player's browser is the host. If the host leaves, another player takes over.
+
+**Voice:** in a room, open the menu and choose **Turn voice on**. The browser asks for the microphone then, never before. *People nearby* fades with distance and reaches 40 m. *Everyone in the room* reaches all players. You can mute, block, report or change the volume of each player in the menu. If the microphone is refused you can still listen. To test two windows on one computer, use headphones. Phones need the https address, because browsers block microphones on plain local addresses.
+
+[Privacy page](client/public/privacy.html): keep it accurate if you change what is stored.
 
 Add `?debug&lag=65&jitter=20&loss=3` to imitate a poor connection.
 

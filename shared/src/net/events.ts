@@ -1,6 +1,7 @@
 import { WEAPONS, type WeaponName } from '../combat/weapons.ts';
 import { cleanName, filterChat } from './chat.ts';
 import { MAX_PLAYERS } from './packets.ts';
+import type { VoiceChannel } from './voice.ts';
 
 export interface RosterEntry { id: number; name: string }
 
@@ -19,7 +20,9 @@ export type GameEvent =
   /** `by` is 0 when nobody else was responsible. */
   | { t: 'out'; who: number; by: number; cause: Cause }
   | { t: 'scores'; scores: Score[] }
-  | { t: 'chat'; from: number; text: string };
+  | { t: 'chat'; from: number; text: string }
+  /** Sent straight to every other player, not through the host. `hear`: send me your voice. `mic`: I can talk. */
+  | { t: 'voice'; hear: boolean; mic: boolean; channel: VoiceChannel };
 
 const EVENT_LIMIT = 4096;
 export const isId = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 255;
@@ -46,6 +49,7 @@ export function parseEvent(raw: string): GameEvent | null {
     }
     return { t: 'scores', scores };
   }
+  if (m.t === 'voice' && typeof m.hear === 'boolean' && typeof m.mic === 'boolean' && (m.channel === 'near' || m.channel === 'room')) return { t: 'voice', hear: m.hear, mic: m.mic, channel: m.channel };
   if (m.t === 'respawn') return { t: 'respawn' };
   if (m.t === 'chat') {
     const text = filterChat(m.text);

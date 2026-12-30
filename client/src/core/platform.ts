@@ -35,6 +35,26 @@ export const platform = {
     }
   },
 
+  /** Browsers only offer microphones to secure pages. */
+  hasMicrophones: (): boolean => typeof navigator.mediaDevices?.getUserMedia === 'function',
+
+  /** Asks the player for permission the first time. */
+  openMicrophone: (id: string): Promise<MediaStream> => navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, ...(id ? { deviceId: { ideal: id } } : {}) },
+  }),
+
+  /** Names are only known once permission was given. */
+  async microphones(): Promise<{ id: string; name: string }[]> {
+    const all = await navigator.mediaDevices.enumerateDevices();
+    return all.filter((d) => d.kind === 'audioinput' && d.deviceId).map((d, i) => ({ id: d.deviceId, name: d.label || `Microphone ${i + 1}` }));
+  },
+
+  /** Tells iPhones that this page both plays and records, so voices use the loudspeaker rather than the earpiece where possible. */
+  setCalling(on: boolean): void {
+    const { audioSession } = navigator as Navigator & { audioSession?: { type: string } };
+    if (audioSession) audioSession.type = on ? 'play-and-record' : 'auto';
+  },
+
   canFullscreen: (): boolean => document.fullscreenEnabled === true,
   isFullscreen: (): boolean => document.fullscreenElement !== null,
 

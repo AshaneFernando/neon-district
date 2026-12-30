@@ -26,6 +26,7 @@ import { World } from './sim/world.ts';
 import { FightUi, PASSIVE_REFUSED } from './ui/fightUi.ts';
 import { RoomUi } from './ui/roomUi.ts';
 import type { Ui } from './ui/ui.ts';
+import { Voice } from './voice/voice.ts';
 import { Fleet, type Vehicle } from './vehicles/fleet.ts';
 
 const VEHICLE_DRAW_DISTANCE = 220;
@@ -39,6 +40,7 @@ export class Game {
   running = false;
   presetName: PresetName;
   readonly online: Online;
+  readonly voice: Voice;
   readonly rooms: RoomUi;
   readonly fights: FightView;
   readonly fightUi: FightUi;
@@ -72,6 +74,7 @@ export class Game {
     this.online = new Online(world, [...world.players.values()][0]!, {
       changed: () => this.roomChanged(),
       chat: (line) => this.rooms.line(line),
+      voice: (from, news) => this.voice.receive(from, news),
       out: (who, by, cause) => {
         const name = (id: number): { id: number; name: string } => ({ id, name: this.online.nameOf(id) });
         this.fightUi.feed(by ? name(by) : null, name(who), cause);
@@ -81,7 +84,9 @@ export class Game {
       notice: (text) => this.rooms.notice(text),
       ended: (reason) => this.rooms.notice(reason),
     }, bad, settings.hostScore ?? (platform.isTouch() ? 25 : 60));
-    this.rooms = new RoomUi(ui, settings, this.online, {
+    this.voice = new Voice(this.online, settings, this.audio, { changed: () => this.rooms.refresh(), notice: (text) => this.rooms.notice(text) });
+    this.crowd.speaking = this.voice.speaking;
+    this.rooms = new RoomUi(ui, settings, this.online, this.voice, {
       entered: () => this.resume(),
       back: () => undefined,
       typing: (on) => {
@@ -231,8 +236,9 @@ export class Game {
   }
 
   private roomChanged(): void {
-    this.rooms.refresh();
     const { room } = this.online;
+    if (!room) this.voice.disable();
+    this.rooms.refresh();
     if (room) {
       // Joining a friend matters more than finishing the test.
       this.hostTest?.finish(this.presetName);
@@ -275,7 +281,16 @@ export class Game {
         e.preventDefault();
         this.rooms.talk();
       }
+      if (!this.online.room || e.repeat || e.ctrlKey || e.metaKey || (e.target as Element | null)?.matches?.('input:not([type=range], [type=checkbox]), select, textarea')) return;
+      if (e.code === 'KeyB') {
+        if (this.voice.on) this.voice.hold(true);
+        else this.rooms.notice(this.settings.chat === 'child' ? 'Voice chat is off for players under 13.' : 'Voice chat is off. Turn it on from the menu.');
+      }
+      if (e.code === 'KeyN' && this.voice.on) this.rooms.voiceUi.switchChannel();
     });
+    addEventListener('keyup', (e) => { if (e.code === 'KeyB' && this.settings.voiceMode === 'push') this.voice.hold(false); });
+    addEventListener('blur', () => this.voice.release());
+    for (const type of ['pointerup', 'keyup'] as const) addEventListener(type, () => this.voice.wake());
     // The browser takes Esc for itself while the pointer is locked, so watch the lock too.
     document.addEventListener('pointerlockchange', () => {
       if (!document.pointerLockElement && this.controls.enabled) this.pause();
@@ -287,6 +302,7 @@ export class Game {
         return;
       }
       this.pause();
+      this.voice.release();
       this.audio.pause();
       if (this.online.room) this.background.start();
     });
@@ -310,6 +326,7 @@ export class Game {
     world.hours = (world.hours + (TICK_DT / DAY_SECONDS) * 24) % 24;
     this.hostTest?.tick();
     online.tick(this.menuOpen ? { ...emptyInput(), yaw: raw.yaw } : raw);
+    this.voice.update(performance.now(), this.camera.yaw);
     if (document.hidden) return;
     const { driving } = this;
     if (driving) {
@@ -373,6 +390,7 @@ export class Game {
     this.wasInCar = this.online.me.car;
     this.draw(dt, alpha);
     if (!this.menuOpen) this.hud(dt);
+    this.rooms.voiceUi.update(this.menuOpen);
     if (this.menuOpen && this.online.room && now - this.listAt > 2000) {
       this.listAt = now;
       this.rooms.refreshPings();
@@ -522,6 +540,11 @@ export class Game {
 
   private settingChanged(key: keyof Settings): void {
     if (key === 'volume') this.audio.setVolume(this.settings.volume);
+    if (key === 'voiceVolume') this.voice.setVolume();
+    if (key === 'voiceMode') {
+      this.voice.release();
+      this.rooms.voiceUi.refresh();
+    }
     if (key === 'quality') {
       const auto = this.settings.quality === 'auto';
       if (auto) this.settings.autoPreset = null;
