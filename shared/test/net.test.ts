@@ -1,12 +1,14 @@
 import { describe, expect, test } from 'vitest';
 import {
-  ByteReader, ByteWriter, cleanName, decodePacket, emptyInput, encodeInput, encodeSnapshot, filterChat, InputQueue, parseCode, parseEvent, parseToServer,
+  ByteReader, ByteWriter, cleanName, createCombat, decodePacket, emptyInput, encodeInput, encodeSnapshot, filterChat, InputQueue, parseCode, parseEvent, parseToServer,
   PlayoutClock, roomCode, roundInput, SNAPSHOT_LIMIT, TokenBucket, Track, type CarState, type PlayerState, type Snapshot,
 } from '../src/index.ts';
 
-const player = (id: number): PlayerState => ({ id, car: -1, x: 123.456, y: 34.2, z: -511.9, vx: 3.5, vy: -2, vz: 0.25, facing: -2.1, grounded: true });
-const car = (i: number): CarState => ({ i, px: -400.123, py: 0.62, pz: 399.9, x: 0.1, y: -0.7, z: 0.05, w: 0.705, vx: 50, vy: -1, vz: -20, wx: 0.1, wy: 2.5, wz: -0.3, steer: -0.4, braking: true, awake: true });
-const snapshot = (over: Partial<Snapshot> = {}): Snapshot => ({ epoch: 3, tick: 99_999, ack: 4321, slack: 2, hours: 21.5, self: { ...player(1), sinceGrounded: Infinity, jumpQueued: 0.1, jumpHeld: true }, players: [player(2), player(3)], cars: [car(0), car(41)], ...over });
+const player = (id: number): PlayerState => ({ id, car: -1, x: 123.456, y: 34.2, z: -511.9, vx: 3.5, vy: -2, vz: 0.25, facing: -2.1, grounded: true, weapon: 'rifle', health: 63, pitch: -0.5, aiming: true, reloading: false, down: true, knockedOut: false, passive: true, protected: false });
+const car = (i: number): CarState => ({ i, px: -400.123, py: 0.62, pz: 399.9, x: 0.1, y: -0.7, z: 0.05, w: 0.705, vx: 50, vy: -1, vz: -20, wx: 0.1, wy: 2.5, wz: -0.3, steer: -0.4, braking: true, awake: true, health: 0.4 });
+const fight = { ...createCombat(), health: 41.5, armor: 12.25, weapon: 'pistol' as const, passive: true, strike: 'kick' as const, strikeIn: 7, calm: 60_000, cash: 123_456 };
+const effect = { n: 65_535, kind: 'hurt' as const, by: 2, target: 3, weapon: 'bat' as const, strike: 2, amount: 25, x: 1, y: 2, z: 3 };
+const snapshot = (over: Partial<Snapshot> = {}): Snapshot => ({ epoch: 3, tick: 99_999, ack: 4321, slack: 2, hours: 21.5, self: { ...player(1), sinceGrounded: Infinity, jumpQueued: 0.1, jumpHeld: true, combat: fight }, players: [player(2), player(3)], cars: [car(0), car(41)], pvp: true, pickups: 0xf0000001, targets: 0b101, drops: [{ id: 9, amount: 400, x: 5, y: 6, z: 7 }], effects: [effect], fighters: [{ id: 2, combat: fight }], ...over });
 
 describe('binary packets', () => {
   test('a snapshot survives the trip within its rounding', () => {
@@ -19,7 +21,12 @@ describe('binary packets', () => {
     expect(data.self).toMatchObject({ sinceGrounded: Infinity, jumpHeld: true, car: -1 });
     expect(data.players[1]!.x).toBeCloseTo(123.456, 3);
     expect(data.players[1]!.facing).toBeCloseTo(-2.1, 3);
+    expect(data).toMatchObject({ pvp: true, pickups: 0xf0000001, targets: 0b101, drops: [{ id: 9, amount: 400 }], effects: [{ n: 65_535, kind: 'hurt', by: 2, target: 3, weapon: 'bat', strike: 2, amount: 25 }] });
+    expect(data.self!.combat).toEqual(fight);
+    expect(data.fighters).toEqual([{ id: 2, combat: fight }]);
+    expect(data.players[0]).toMatchObject({ weapon: 'rifle', health: 63, pitch: -0.5, aiming: true, down: true, passive: true, knockedOut: false });
     const c = data.cars[1]!;
+    expect(c.health).toBeCloseTo(0.4, 2);
     expect(c.i).toBe(41);
     expect(c.pz).toBeCloseTo(399.9, 3);
     const n = Math.hypot(0.1, 0.7, 0.05, 0.705);
@@ -44,10 +51,10 @@ describe('binary packets', () => {
     }
   });
   test('prediction uses the same rounded input as the host', () => {
-    const input = roundInput({ ...emptyInput(), moveX: 0.333, moveY: 0.777, yaw: 2.2222, jump: true });
+    const input = roundInput({ ...emptyInput(), moveX: 0.333, moveY: 0.777, yaw: 2.2222, jump: true, pitch: 0.4321, fire: true, aim: true, kick: true, reload: true, slot: 3 });
     expect(roundInput(input)).toEqual(input);
-    const out = decodePacket(encodeInput({ epoch: 1, last: 5, frames: [input] }));
-    expect(out).toEqual({ type: 'input', data: { epoch: 1, last: 5, frames: [input] } });
+    const out = decodePacket(encodeInput({ epoch: 1, last: 5, view: 77, frames: [input] }));
+    expect(out).toEqual({ type: 'input', data: { epoch: 1, last: 5, view: 77, frames: [input] } });
   });
   test('damaged, cut short and random packets are refused without throwing', () => {
     const good = new Uint8Array(encodeSnapshot(snapshot()));
@@ -59,7 +66,7 @@ describe('binary packets', () => {
       if (junk.length) junk[0] = (i % 4) + 0;
       expect(() => decodePacket(junk.buffer)).not.toThrow();
     }
-    expect(decodePacket(encodeInput({ epoch: 1, last: 900, frames: Array.from({ length: 9 }, emptyInput) }))).toBeNull();
+    expect(decodePacket(encodeInput({ epoch: 1, last: 900, view: 1, frames: Array.from({ length: 9 }, emptyInput) }))).toBeNull();
   });
 });
 

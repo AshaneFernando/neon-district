@@ -1,3 +1,7 @@
+export * from './combat/geometry.ts';
+export * from './combat/places.ts';
+export * from './combat/state.ts';
+export * from './combat/weapons.ts';
 export * from './city.ts';
 export * from './clock.ts';
 export * from './input.ts';

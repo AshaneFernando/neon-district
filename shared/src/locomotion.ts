@@ -4,6 +4,8 @@ export const LOCOMOTION = {
   walkSpeed: 1.7,
   runSpeed: 4.2,
   sprintSpeed: 6.8,
+  /** Top speed while aiming or attacking, facing the way the camera looks. */
+  aimSpeed: 2.6,
   groundAccel: 32,
   groundDecel: 40,
   airAccel: 10,
@@ -53,7 +55,8 @@ export function planMove(s: LocomotionState, raw: InputFrame, dt: number): Step 
 
   const sin = Math.sin(input.yaw);
   const cos = Math.cos(input.yaw);
-  const speed = input.walk ? L.walkSpeed : input.sprint ? L.sprintSpeed : L.runSpeed;
+  const fighting = input.aim || input.fire || input.kick;
+  const speed = fighting ? L.aimSpeed : input.walk ? L.walkSpeed : input.sprint ? L.sprintSpeed : L.runSpeed;
   const targetX = (input.moveX * cos - input.moveY * sin) * speed;
   const targetZ = (-input.moveX * sin - input.moveY * cos) * speed;
   const moving = Math.hypot(input.moveX, input.moveY) > 0.05;
@@ -68,9 +71,9 @@ export function planMove(s: LocomotionState, raw: InputFrame, dt: number): Step 
     s.vz += dz * k;
   }
 
-  if (moving) {
-    const turn = wrapAngle(Math.atan2(targetX, targetZ) - s.facing);
-    const limit = L.turnRate * dt;
+  if (moving || fighting) {
+    const turn = wrapAngle((fighting ? input.yaw + Math.PI : Math.atan2(targetX, targetZ)) - s.facing);
+    const limit = L.turnRate * (fighting ? 2 : 1) * dt;
     s.facing = wrapAngle(s.facing + Math.min(limit, Math.max(-limit, turn)));
   }
 

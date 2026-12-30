@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { emptyInput, encodeInput, encodeSnapshot, LOCOMOTION } from '@calder/shared';
+import { createCombat, emptyInput, encodeInput, encodeSnapshot, LOCOMOTION } from '@calder/shared';
 import type { ClientRole } from '../src/net/client.ts';
 import type { World } from '../src/sim/world.ts';
 import { NetSim, roster, type Peer } from './netsim.ts';
@@ -150,13 +150,13 @@ describe('a dishonest player', () => {
     const start = feet(host.world, 2);
     let n = 1000;
     const frame = { ...emptyInput(), moveY: 1, moveX: 1, yaw: Math.PI / 2, sprint: true };
-    sim.run(2, () => { for (let i = 0; i < 10; i++) host.role.receive(2, encodeInput({ epoch: 1, last: (n += 8), frames: Array(8).fill(frame) })); });
+    sim.run(2, () => { for (let i = 0; i < 10; i++) host.role.receive(2, encodeInput({ epoch: 1, last: (n += 8), view: 0, frames: Array(8).fill(frame) })); });
     expect(gap(feet(host.world, 2), start)).toBeLessThan(LOCOMOTION.sprintSpeed * 2 * 1.02);
   });
   test('cannot move by sending positions, impersonate anyone, or act before joining', async () => {
     const { sim, host, guest } = await room(GOOD, 2);
     const third = sim.peers[2]!;
-    const fake = encodeSnapshot({ epoch: 1, tick: 1e6, ack: 0, slack: 0, hours: 1, self: { id: 3, car: -1, x: 400, y: 0, z: 0, vx: 0, vy: 0, vz: 0, facing: 0, grounded: true, sinceGrounded: 0, jumpQueued: 0, jumpHeld: false }, players: [], cars: [] });
+    const fake = encodeSnapshot({ epoch: 1, tick: 1e6, ack: 0, slack: 0, hours: 1, self: { id: 3, car: -1, x: 400, y: 0, z: 0, vx: 0, vy: 0, vz: 0, facing: 0, grounded: true, sinceGrounded: 0, jumpQueued: 0, jumpHeld: false, weapon: 'fists', health: 100, pitch: 0, aiming: false, reloading: false, down: false, knockedOut: false, passive: false, protected: false, combat: createCombat() }, pvp: true, pickups: 0, targets: 0, drops: [], effects: [], fighters: [], players: [], cars: [] });
     host.role.receive(2, fake);
     third.role.receive(2, fake);
     sim.run(0.3);
@@ -165,7 +165,7 @@ describe('a dishonest player', () => {
     host.role.receive(2, JSON.stringify({ t: 'chat', from: 1, text: 'I am the host' }));
     sim.run(0.3);
     expect(third.chat).toEqual([[2, 'I am the host']]);
-    host.role.receive(9, encodeInput({ epoch: 1, last: 1, frames: [emptyInput()] }));
+    host.role.receive(9, encodeInput({ epoch: 1, last: 1, view: 0, frames: [emptyInput()] }));
     host.role.receive(9, '{"t":"chat","from":1,"text":"hi"}');
     expect(host.world.players.has(9)).toBe(false);
     for (let i = 0; i < 50; i++) host.role.receive(2, JSON.stringify({ t: 'chat', from: 0, text: `spam ${i}` }));

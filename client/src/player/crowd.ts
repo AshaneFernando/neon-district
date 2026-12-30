@@ -1,4 +1,4 @@
-import { CanvasTexture, Sprite, SpriteMaterial, SRGBColorSpace, Vector3, type Scene } from 'three';
+import { CanvasTexture, Sprite, SpriteMaterial, SRGBColorSpace, Vector3, type Object3D, type Scene } from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { RIDE_HEIGHT } from '../physics/vehicleBody.ts';
 import type { Player, World } from '../sim/world.ts';
@@ -37,7 +37,7 @@ function makeLabel(name: string): Sprite {
 export class Crowd {
   private readonly entries = new Map<number, Entry>();
 
-  constructor(private readonly scene: Scene, private readonly gltf: GLTF, private readonly world: World, private readonly fleet: Fleet) {}
+  constructor(private readonly scene: Scene, private readonly gltf: GLTF, private readonly world: World, private readonly fleet: Fleet, private readonly prepare: (o: Object3D) => void) {}
 
   /** @param dt Zero while the picture is frozen. */
   render(alpha: number, dt: number, me: Player, names: Map<number, string>, camera: Vector3): void {
@@ -57,7 +57,8 @@ export class Crowd {
       const distance = avatar.root.position.distanceTo(camera);
       avatar.root.visible = distance < DRAW_DISTANCE;
       if (label) label.visible = distance < LABEL_DISTANCE;
-      if (avatar.root.visible) avatar.update(state, p.body.jumped, dt);
+      const c = p.combat;
+      if (avatar.root.visible) avatar.update({ state, jumped: p.body.jumped, weapon: c.weapon, aiming: p.aiming, pitch: p.pitch, reloading: c.reload > 0, down: c.down > 0, out: c.knockedOut > 0, ghost: c.protection > 0 }, dt);
     }
   }
 
@@ -70,6 +71,7 @@ export class Crowd {
     if (!e) {
       e = { avatar: new Avatar(this.gltf, tintFor(p.id)), label: null, name: '', car: -1 };
       this.scene.add(e.avatar.root);
+      this.prepare(e.avatar.root);
       this.entries.set(p.id, e);
     }
     if (name && e.name !== name) {

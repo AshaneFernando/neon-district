@@ -121,3 +121,22 @@ test('touch controls walk and drive @touch', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Exit' })).toBeVisible();
   expect(problems).toEqual([]);
 });
+
+test('touch aim help, firing and the weapon wheel @touch', async ({ page }) => {
+  const problems = await open(page);
+  type Fight = { world: { place(p: unknown, at: Vec & { yaw: number }): void; muzzleLine(p: unknown, yaw: number): Vec }; fights: { targets: { position: Vec }[] }; online: { me: { combat: { weapon: string; pistolAmmo: number; owned: number } }; role: { targets: number } }; camera: { yaw: number; pitch: number } };
+  const start = () => page.evaluate(() => { const g = window.calder as unknown as Fight, t = g.fights.targets[0]!.position; g.world.place(g.online.me, { x: t.x, y: t.y, z: t.z + 9, yaw: Math.PI }); });
+  await start();
+  await page.getByRole('button', { name: 'Weapon', exact: true }).tap();
+  await page.getByRole('menuitem', { name: /Pistol/ }).tap();
+  await expect(page.locator('.held')).toHaveText('Pistol');
+  // Four degrees off, the view should settle on the target.
+  const off = () => page.evaluate(() => { const g = window.calder as unknown as Fight, t = g.fights.targets[0]!.position, f = g.world.muzzleLine(g.online.me, g.camera.yaw); return Math.atan2(f.x - t.x, f.z - t.z) - g.camera.yaw; });
+  await page.evaluate((d) => { const g = window.calder as unknown as Fight; g.camera.yaw += d - 0.07; g.camera.pitch = 0.03; }, await off());
+  await page.getByRole('button', { name: 'Aim' }).tap();
+  await expect.poll(async () => Math.abs(await off()), { timeout: 10_000 }).toBeLessThan(0.01);
+  await page.getByRole('button', { name: 'Fire' }).tap();
+  await expect(page.locator('.ammo b')).toHaveText('11');
+  await expect.poll(() => page.evaluate(() => (window.calder as unknown as Fight).online.role.targets & 1), { intervals: [50] }).toBe(0);
+  expect(problems).toEqual([]);
+});

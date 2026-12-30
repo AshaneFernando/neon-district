@@ -21,7 +21,7 @@ export class HostTest {
   private now = 0;
 
   constructor(private readonly world: World, me: Player) {
-    this.role = new HostRole(world, me, 'Host', 0, () => undefined, { chat: () => undefined, roster: () => undefined }, () => this.now);
+    this.role = new HostRole(world, me, 'Host', 0, () => undefined, { chat: () => undefined, roster: () => undefined, out: () => undefined }, () => this.now);
     const free = world.cars.map((c, i) => ({ i, d: Math.hypot(c.position.x - me.body.position.x, c.position.z - me.body.position.z) })).filter((c) => !world.driverOf(c.i)).sort((a, b) => a.d - b.d);
     for (let n = 0; n < GUESTS; n++) {
       const id = 200 + n;
@@ -38,7 +38,7 @@ export class HostTest {
     if (this.ticks % INPUT_EVERY === 0) {
       this.ids.forEach((id, n) => {
         const frames: InputFrame[] = Array.from({ length: INPUT_REPEAT }, () => ({ ...emptyInput(), moveY: Math.sin(this.ticks / 200 + n) > -0.6 ? 0.8 : -1, moveX: Math.sin(this.ticks / 70 + n * 2) * 0.7 }));
-        this.role.receive(id, encodeInput({ epoch: 0, last: this.ticks + INPUT_REPEAT, frames }));
+        this.role.receive(id, encodeInput({ epoch: 0, last: this.ticks + INPUT_REPEAT, view: this.ticks, frames }));
       });
     }
     this.role.serve();

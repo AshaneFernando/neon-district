@@ -80,8 +80,8 @@ describe('jumping', () => {
 });
 
 test('hostile input cannot break the simulation', () => {
-  expect(sanitizeInput({ moveX: NaN, moveY: 1e9, yaw: Infinity, sprint: 1 as never, walk: false, jump: 'x' as never, use: 2 as never }))
-    .toEqual({ moveX: 0, moveY: 1, yaw: 0, sprint: false, walk: false, jump: false, use: false });
+  expect(sanitizeInput({ moveX: NaN, moveY: 1e9, yaw: Infinity, sprint: 1 as never, walk: false, jump: 'x' as never, use: 2 as never, pitch: 9, fire: 'y' as never, aim: null as never, kick: 1 as never, reload: {} as never, slot: 2.5 }))
+    .toEqual({ moveX: 0, moveY: 1, yaw: 0, sprint: false, walk: false, jump: false, use: false, pitch: 1.4, fire: false, aim: false, kick: false, reload: false, slot: 0 });
 });
 
 test('same inputs give the same result', () => {

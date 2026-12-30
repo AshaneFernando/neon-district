@@ -50,6 +50,12 @@ export class Physics {
     return hit ? hit.time_of_impact : distance;
   }
 
+  /** Distance along a ray to the first solid thing, or the full distance when there is none. */
+  ray(from: Vec3, direction: Vec3, distance: number, onlyBuildings: boolean, ignore?: RAPIER.RigidBody): number {
+    const flags = onlyBuildings ? RAPIER.QueryFilterFlags.ONLY_FIXED : undefined;
+    return this.world.castRay(new RAPIER.Ray(from, direction), distance, true, flags, undefined, undefined, ignore)?.timeOfImpact ?? distance;
+  }
+
   step(): void {
     this.world.step();
   }

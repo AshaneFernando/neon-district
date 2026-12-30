@@ -1,5 +1,7 @@
 import { Vector3 } from 'three';
-import { emptyInput, FixedClock, parseCode, TICK_DT, type InputFrame } from '@calder/shared';
+import {
+  BODY, combatPlaces, emptyInput, FixedClock, GUNS, isGun, owns, parseCode, STRIKE_NAMES, TARGET, TICK_DT, WEAPONS, wrapAngle, type Effect, type InputFrame,
+} from '@calder/shared';
 import { GameAudio } from './audio/audio.ts';
 import { addCityColliders, CityView } from './city/cityView.ts';
 import { platform } from './core/platform.ts';
@@ -17,8 +19,11 @@ import { FollowCamera } from './player/camera.ts';
 import { Crowd } from './player/crowd.ts';
 import { DAY_SECONDS } from './render/daylight.ts';
 import { loadSurfaces, setAnisotropy, setWindowLight, type Surfaces } from './render/surfaces.ts';
+import { FightView } from './render/fight.ts';
 import { View } from './render/view.ts';
+import { inSafeZone } from './net/role.ts';
 import { World } from './sim/world.ts';
+import { FightUi, PASSIVE_REFUSED } from './ui/fightUi.ts';
 import { RoomUi } from './ui/roomUi.ts';
 import type { Ui } from './ui/ui.ts';
 import { Fleet, type Vehicle } from './vehicles/fleet.ts';
@@ -26,6 +31,8 @@ import { Fleet, type Vehicle } from './vehicles/fleet.ts';
 const VEHICLE_DRAW_DISTANCE = 220;
 /** Moving further than this in one frame means being placed somewhere new, not travelling. */
 const TELEPORT_DISTANCE = 12;
+/** Touch aim help: how far off the crosshair a target may be, in radians, and how fast the view is drawn to it. */
+const ASSIST = { cone: 0.105, range: 45, pull: 5 };
 
 export class Game {
   /** True while the simulation is advancing. In a room it keeps going behind the menu. */
@@ -33,6 +40,9 @@ export class Game {
   presetName: PresetName;
   readonly online: Online;
   readonly rooms: RoomUi;
+  readonly fights: FightView;
+  readonly fightUi: FightUi;
+  private scoresShown = false;
   private menuOpen = true;
   private readonly crowd: Crowd;
   private readonly clock = new FixedClock();
@@ -43,6 +53,8 @@ export class Game {
   private hostTest: HostTest | null = null;
   private near = -1;
   private wasInCar = -1;
+  private reloading = 0;
+  private triggered = false;
   private last = 0;
   private statsAt = 0;
   private listAt = 0;
@@ -60,6 +72,12 @@ export class Game {
     this.online = new Online(world, [...world.players.values()][0]!, {
       changed: () => this.roomChanged(),
       chat: (line) => this.rooms.line(line),
+      out: (who, by, cause) => {
+        const name = (id: number): { id: number; name: string } => ({ id, name: this.online.nameOf(id) });
+        this.fightUi.feed(by ? name(by) : null, name(who), cause);
+        if (by === this.online.me.id) this.fightUi.mark(true);
+        if (who === this.online.me.id) this.audio.effect('out', null, 0.7);
+      },
       notice: (text) => this.rooms.notice(text),
       ended: (reason) => this.rooms.notice(reason),
     }, bad, settings.hostScore ?? (platform.isTouch() ? 25 : 60));
@@ -71,10 +89,26 @@ export class Game {
         this.controls.enabled = !on && !this.menuOpen;
       },
     });
+    this.fights = new FightView(view.scene, city.city);
+    this.fightUi = new FightUi(ui);
     this.applyPreset(this.presetName);
     this.setTime(world.hours);
     this.audio.setVolume(settings.volume);
-    controls.onLook = (dx, dy) => camera.look(dx, dy);
+    controls.onLook = (dx, dy) => {
+      if (this.fightUi.wheelOpen && !platform.isTouch()) return this.fightUi.pointWheel(dx * 450, dy * 450);
+      const steady = this.online.me.aiming ? 0.6 : 1;
+      camera.look(dx * steady, dy * steady);
+    };
+    controls.onWheel = (open) => (open && !this.driving ? this.fightUi.openWheel() : this.fightUi.closeWheel());
+    controls.onCycle = (step) => this.cycleWeapon(step);
+    controls.onScores = (show) => (this.scoresShown = show);
+    controls.onPassive = () => {
+      const c = this.online.me.combat;
+      // Asking again during the wait calls it off.
+      this.setPassive(c.passiveIn > 0 ? c.passive : !c.passive);
+    };
+    this.fightUi.onChoose = (slot) => controls.choose(slot);
+    ui.onPassive = (on) => this.setPassive(on);
     ui.onStart = () => {
       this.resume();
       ui.showHelp();
@@ -82,7 +116,7 @@ export class Game {
     ui.onResume = () => this.resume();
     ui.onPause = () => this.pause();
     ui.onRespawn = () => {
-      this.online.role.respawn();
+      if (!this.online.role.respawn()) this.rooms.notice('You can go back to the start after 10 seconds without fighting.');
       this.resume();
     };
     ui.onTime = (hours) => {
@@ -129,7 +163,9 @@ export class Game {
     // A pretend bad network, for testing only: ?debug&lag=75&jitter=20&loss=3
     const q = new URLSearchParams(location.search);
     const bad = q.has('debug') && q.has('lag') ? { delayMs: Number(q.get('lag')), jitterMs: Number(q.get('jitter') ?? 0), loss: Number(q.get('loss') ?? 0) / 100 } : null;
-    const game = new Game(ui, settings, view, surfaces, world, city, fleet, (w, f) => new Crowd(view.scene, courier, w, f), camera, controls, guess, bad);
+    const game = new Game(ui, settings, view, surfaces, world, city, fleet, (w, f) => new Crowd(view.scene, courier, w, f, (o) => view.prepare(o)), camera, controls, guess, bad);
+    game.fights.warm(new Vector3(spawn.x, spawn.y + 1, spawn.z));
+    game.draw(0, 1);
     await track(view.compile());
     // Draw once behind the menu, so starting to play is instant.
     game.draw(0, 1);
@@ -140,6 +176,19 @@ export class Game {
   openInvite(): void {
     const code = parseCode(/room=([^&]+)/.exec(location.hash)?.[1] ?? '');
     if (code) this.rooms.invite(code);
+  }
+
+  private setPassive(on: boolean): void {
+    if (!this.online.role.setPassive(on)) this.rooms.notice(PASSIVE_REFUSED);
+    this.ui.showPassive(this.online.me.combat.passive || (on && this.online.me.combat.passiveIn > 0));
+  }
+
+  private cycleWeapon(step: number): void {
+    const c = this.online.me.combat, now = WEAPONS.indexOf(c.weapon);
+    for (let i = 1; i <= WEAPONS.length; i++) {
+      const n = (now + step * i + WEAPONS.length * 4) % WEAPONS.length;
+      if (owns(c, WEAPONS[n]!)) return this.controls.choose(n + 1);
+    }
   }
 
   resume(): void {
@@ -165,6 +214,9 @@ export class Game {
     this.controls.enabled = false;
     this.controls.release();
     if (document.pointerLockElement) document.exitPointerLock();
+    this.fightUi.hide();
+    const c = this.online.me.combat;
+    this.ui.showPassive(c.passive !== c.passiveIn > 0);
     this.ui.showTime(this.world.hours);
     this.ui.testResult('');
     this.rooms.refresh();
@@ -267,6 +319,11 @@ export class Game {
       return;
     }
     this.near = world.nearestCar(me.body.position);
+    const c = me.combat;
+    if (c.reload > 0 && this.reloading === 0) this.audio.effect('reload', null, 0.6);
+    this.reloading = c.reload;
+    if (raw.fire && !this.triggered && isGun(c.weapon) && c.reload === 0 && (c.weapon === 'pistol' ? c.pistolAmmo : c.rifleAmmo) === 0 && c.cooldown === 0) this.audio.effect('empty', null, 0.6);
+    this.triggered = raw.fire;
     if (me.body.jumped) this.audio.play('jump', 0.5);
     if (me.body.landingSpeed > 2) this.audio.play('land', Math.min(1, me.body.landingSpeed / 10));
   }
@@ -278,6 +335,8 @@ export class Game {
     const dt = Math.min((now - this.last) / 1000, 0.1);
     this.last = now;
     this.clock.advance(dt * this.online.role.rate, () => this.tick(emptyInput()));
+    // Nobody is there to see or hear these.
+    this.online.role.takeEffects();
   }
 
   private readonly frame = (now: number): void => {
@@ -297,7 +356,8 @@ export class Game {
 
     const dt = Math.min(ms / 1000, 0.1);
     const started = performance.now();
-    const alpha = this.clock.advance(dt * this.online.role.rate, () => this.tick(this.controls.read(this.camera.yaw)));
+    const alpha = this.clock.advance(dt * this.online.role.rate, () => this.tick(this.controls.read(this.camera.yaw, this.camera.pitch)));
+    if (platform.isTouch()) this.assist(dt);
     if (this.hostTest?.frame(performance.now() - started, ms)) this.finishHostTest();
     this.view.setTime(this.world.hours, dt);
 
@@ -312,7 +372,7 @@ export class Game {
     }
     this.wasInCar = this.online.me.car;
     this.draw(dt, alpha);
-    if (!this.menuOpen) this.ui.hud(this.world.cars[this.near]?.spec.name ?? null, driving ? Math.abs(driving.body.speed) * 3.6 : null);
+    if (!this.menuOpen) this.hud(dt);
     if (this.menuOpen && this.online.room && now - this.listAt > 2000) {
       this.listAt = now;
       this.rooms.refreshPings();
@@ -320,11 +380,92 @@ export class Game {
     this.updateStats(ms, now);
   };
 
+  private hud(dt: number): void {
+    const { online, driving, fightUi } = this, { me, role } = online;
+    this.ui.hud(me.combat.knockedOut ? null : this.world.cars[this.near]?.spec.name ?? null, driving ? Math.abs(driving.body.speed) * 3.6 : null, isGun(me.combat.weapon));
+    fightUi.know(me.combat);
+    fightUi.update({ combat: me.combat, driving: driving !== null, aiming: me.aiming, safe: inSafeZone(this.world, me), pvp: role.pvp, inRoom: online.room !== null }, dt);
+    fightUi.scores(this.scoresShown && online.room ? role.scoreList.map((s) => ({ ...s, name: online.nameOf(s.id) })) : null);
+  }
+
+  /** Draws the view gently towards someone near the crosshair, only while aiming or firing with thumbs. */
+  private assist(dt: number): void {
+    const { online: { me, role }, camera, world } = this;
+    if (this.menuOpen || me.car >= 0 || !isGun(me.combat.weapon) || !(me.aiming || me.combat.triggerHeld)) return;
+    const from = world.muzzleLine(me, camera.yaw);
+    const points = combatPlaces().targets.filter((_, i) => (role.targets >>> i) & 1).map((t) => ({ x: t.x, y: t.y + TARGET.y, z: t.z }));
+    if (role.pvp) for (const p of world.players.values()) {
+      const { x, y, z } = p.body.position, c = p.combat;
+      if (p !== me && p.car < 0 && !c.knockedOut && !c.passive && !c.protection) points.push({ x, y: y + BODY.height * 0.65, z });
+    }
+    let best = ASSIST.cone, turn = 0, lift = 0;
+    for (const p of points) {
+      const x = p.x - from.x, y = p.y - from.y, z = p.z - from.z, far = Math.hypot(x, y, z);
+      if (far > ASSIST.range || far < 1) continue;
+      const dy = wrapAngle(Math.atan2(-x, -z) - camera.yaw), dp = Math.asin(y / far) - camera.pitch, off = Math.hypot(dy, dp);
+      if (off >= best || world.physics.ray(from, { x: x / far, y: y / far, z: z / far }, far, true) < far - 0.3) continue;
+      best = off;
+      turn = dy;
+      lift = dp;
+    }
+    const pull = 1 - Math.exp(-ASSIST.pull * dt);
+    camera.yaw += turn * pull;
+    camera.pitch += lift * pull;
+  }
+
+  /** Shows and plays everything that happened in fights since the last frame. */
+  private playEffects(): void {
+    const { online: { me, role }, crowd, audio, fights, world } = this;
+    for (const e of role.takeEffects()) {
+      const at = new Vector3(e.x, e.y, e.z), by = world.players.get(e.by), mine = e.by === me.id, where = mine ? null : at;
+      if (e.kind === 'shot' && by && isGun(e.weapon)) {
+        const avatar = crowd.avatarOf(by);
+        avatar.shot();
+        const { x, y, z } = by.body.position, chest = new Vector3(x, y + 1.35, z), muzzle = avatar.muzzle() ?? chest;
+        fights.shot(muzzle.distanceTo(chest) < 2 ? muzzle : chest, at, !e.target && e.amount < Math.min(255, GUNS[e.weapon].range) - 0.1);
+        audio.effect(e.weapon, mine ? null : muzzle, mine ? 0.5 : 0.9, 22);
+        if (mine) this.camera.kick(GUNS[e.weapon].kick);
+      }
+      if (e.kind === 'strike' && by) {
+        crowd.avatarOf(by).strike(STRIKE_NAMES[e.strike] ?? 'jab');
+        audio.effect('swing', where, 0.7, 7);
+      }
+      if (e.kind === 'hurt') this.showHurt(e, at);
+      if (e.kind === 'target') {
+        audio.effect('ding', where, 0.8, 14);
+        fights.hit(at, true);
+        if (mine) this.fightUi.mark(false);
+      }
+      if (e.kind === 'pickup') {
+        audio.effect('pickup', where, 0.7, 6);
+        fights.sparkle(at);
+      }
+    }
+  }
+
+  private showHurt(e: Effect, at: Vector3): void {
+    const { online: { me }, crowd, audio, fights, world } = this;
+    const victim = world.players.get(e.target), by = world.players.get(e.by);
+    if (victim && by) {
+      const a = world.where(victim), b = world.where(by), push = new Vector3(a.x - b.x, 0, a.z - b.z).normalize();
+      crowd.avatarOf(victim).flinch(push.multiplyScalar(e.strike === 9 ? 6 : isGun(e.weapon) ? 1.8 : 3.2).setY(e.strike === 9 ? 2.5 : 0.8));
+    }
+    fights.hit(at, !isGun(e.weapon));
+    if (!isGun(e.weapon)) audio.effect(e.weapon === 'bat' ? 'crack' : 'thud', e.target === me.id || e.by === me.id ? null : at, 0.8, 8);
+    if (e.by === me.id && e.target) this.fightUi.mark(false);
+    if (e.target !== me.id) return;
+    audio.effect('hurt', null, 0.7);
+    if (!by) return this.fightUi.hurt(e.amount, null);
+    const a = world.where(me), b = world.where(by);
+    this.fightUi.hurt(e.amount, wrapAngle(this.camera.yaw - Math.atan2(a.x - b.x, a.z - b.z)));
+  }
+
   private draw(dt: number, alpha: number): void {
     const { view, city, camera, online, driving, player } = this;
     const { lamps } = view.daylight;
     const driven = new Set([...this.world.players.values()].map((p) => p.car));
     this.fleet.render(alpha, driven, online.me.car, lamps, view.camera.position, VEHICLE_DRAW_DISTANCE);
+    // Weapons in hand must be up to date before shots are drawn from them.
     this.crowd.render(alpha, dt, online.me, new Map(online.roster.map((r) => [r.id, r.name])), view.camera.position);
     const before = this.shown.clone();
     if (driving) {
@@ -338,9 +479,12 @@ export class Game {
       const { previous: a, position: b, offset: o } = player;
       this.shown.set(a.x + (b.x - a.x) * alpha + o.x, a.y + (b.y - a.y) * alpha + o.y, a.z + (b.z - a.z) * alpha + o.z);
       this.moved(before, player.state.facing);
-      camera.update(this.shown, player, dt);
+      camera.update(this.shown, player, online.me.aiming, dt);
       if (camera.insidePlayer) this.crowd.avatarOf(online.me).root.visible = false;
     }
+    this.audio.listen(view.camera.position, camera.yaw);
+    this.playEffects();
+    this.fights.update(dt, view.camera.position, view.renderer.domElement.height, online.role, this.world.cars);
     view.headlight.intensity = driving ? lamps * 420 : 0;
     setWindowLight(this.surfaces, lamps);
     city.props.lampGlow.emissiveIntensity = lamps * 5;

@@ -2,7 +2,7 @@
 
 An open-world driving and courier game for desktop and mobile browsers, set in the fictional district of Port Calder. See [PLAN.md](PLAN.md) for the design and milestones, and [ASSETS.md](ASSETS.md) for asset licences.
 
-**Status:** M3, multiplayer rooms for up to 8 players with text chat, on top of the M2 city and vehicles.
+**Status:** M4, combat, on top of multiplayer rooms for up to 8 players, the city and vehicles.
 
 **Play it:** https://ashanefernando.github.io/neon-district/ (solo only until it is connected to a server, see [DEPLOY.md](DEPLOY.md))
 
@@ -40,6 +40,13 @@ npm run dev:phone    # also prints an address for phones on the same Wi-Fi
 | Enter or leave a car | F | Drive / Exit button |
 | Accelerate, brake, steer | WASD or arrows | Left thumb |
 | Handbrake | Space | Brake button |
+| Attack or fire | Left click | Fire button (drag to keep aiming) |
+| Aim | Hold right click | Aim button (toggle) |
+| Kick | V | Kick button |
+| Reload | R | Reload button |
+| Weapons | Hold Q and point, 1 to 4, or scroll | Weapon button |
+| Scores, in a room | Hold Tab | None yet |
+| Passive mode | P, or the menu | Menu |
 | Chat, in a room | T or Enter | Chat button |
 | Menu | Esc | Menu button |
 

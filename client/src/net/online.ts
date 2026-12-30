@@ -1,4 +1,4 @@
-import { cleanName, type InputFrame, type RosterEntry } from '@calder/shared';
+import { cleanName, type Cause, type InputFrame, type RosterEntry } from '@calder/shared';
 import type { Player, World } from '../sim/world.ts';
 import { api, ApiError } from './api.ts';
 import { ClientRole } from './client.ts';
@@ -27,6 +27,8 @@ export interface OnlineEvents {
   /** Something shown in the room list changed. */
   changed: () => void;
   chat: (line: ChatLine) => void;
+  /** Someone was knocked out. */
+  out: (who: number, by: number, cause: Cause) => void;
   notice: (text: string) => void;
   /** Back to solo play, not by choice. */
   ended: (reason: string) => void;
@@ -43,6 +45,8 @@ export class Online {
   private name = 'Courier';
   private pingAt = 0;
   private busy = false;
+  /** Whether players can hurt each other in the next room created here. */
+  private wantPvp = true;
 
   constructor(readonly world: World, me: Player, private readonly events: OnlineEvents, private readonly bad: LinkConditions | null, private fit: number) {
     this.role = this.solo(me);
@@ -56,11 +60,12 @@ export class Online {
   }
 
   private solo(me: Player): HostRole {
-    return new HostRole(this.world, me, this.name, 0, () => undefined, { chat: () => undefined, roster: () => undefined });
+    return new HostRole(this.world, me, this.name, 0, () => undefined, { chat: () => undefined, roster: () => undefined, out: this.events.out });
   }
 
-  async create(name: string): Promise<void> {
+  async create(name: string, pvp = true): Promise<void> {
     requireConnections();
+    this.wantPvp = pvp;
     try {
       await this.join(await api.createRoom(), name);
     } catch (error) {
@@ -110,10 +115,12 @@ export class Online {
     }
     const before = this.role.kind;
     const inRoom = this.role.roster.length > 1;
-    const events = { chat: (from: number, text: string) => this.heard(from, text), roster: () => this.rosterChanged() };
+    const events = { chat: (from: number, text: string) => this.heard(from, text), roster: () => this.rosterChanged(), out: this.events.out };
     if (host === id) {
-      const role = new HostRole(this.world, me, this.name, epoch, room.send, events);
+      const old = this.role instanceof ClientRole ? this.role.handover() : undefined;
+      const role = new HostRole(this.world, me, this.name, epoch, room.send, events, undefined, old);
       this.role = role;
+      if (!old) role.setPvp(this.wantPvp);
       for (const p of [...this.world.players.keys()]) if (p !== id && !room.peers.has(p)) role.removeGuest(p);
       if (before === 'client') this.events.notice('You are now the host.');
     } else {
@@ -159,6 +166,10 @@ export class Online {
     if (on) this.blocked.add(id);
     else this.blocked.delete(id);
     this.events.changed();
+  }
+
+  nameOf(id: number): string {
+    return id === this.me.id && !this.room ? 'You' : this.names.get(id) ?? 'Courier';
   }
 
   setFit(score: number): void {

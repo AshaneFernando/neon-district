@@ -1,11 +1,13 @@
 import './style.css';
 import { platform } from '../core/platform.ts';
 import type { Settings } from '../core/settings.ts';
+import type { TouchUi } from '../input/controls.ts';
+import { FIGHT_HTML } from './fightUi.ts';
 import { ROOM_HTML } from './roomUi.ts';
 
 const HTML = `
 <div class="stats" hidden></div>
-<div class="help" hidden>WASD move &nbsp; Mouse look &nbsp; Space jump &nbsp; Shift sprint &nbsp; F enter or leave a car &nbsp; T chat &nbsp; Esc menu</div>
+<div class="help" hidden>WASD move &nbsp; Space jump &nbsp; Shift sprint &nbsp; F car &nbsp; Click attack &nbsp; Right-click aim &nbsp; V kick &nbsp; R reload &nbsp; Q weapons &nbsp; Tab scores &nbsp; P passive &nbsp; T chat &nbsp; Esc menu</div>
 <div class="prompt" role="status" hidden></div>
 <div class="speed" hidden><b></b> km/h</div>
 <div class="play" hidden>
@@ -14,7 +16,13 @@ const HTML = `
   <div class="stick touch-only"><i></i></div>
   <button class="use touch-only" hidden>Drive</button>
   <button class="jump touch-only">Jump</button>
+  <button class="fire touch-only">Fire</button>
+  <button class="aim touch-only" aria-pressed="false">Aim</button>
+  <button class="kick touch-only">Kick</button>
+  <button class="reload touch-only" hidden>Reload</button>
+  <button class="arms touch-only">Weapon</button>
 </div>
+` + FIGHT_HTML + `
 <div class="screen boot">
   <h1>Calder Run</h1>
   <p class="message" role="status">Loading Port Calder</p>
@@ -31,6 +39,7 @@ const HTML = `
     <label class="row">Look sensitivity <input type="range" name="sensitivity" min="0.2" max="3" step="0.1"></label>
     <label class="row">Volume <input type="range" name="volume" min="0" max="1" step="0.05"></label>
     <label class="row">Invert vertical look <input type="checkbox" name="invertY"></label>
+    <label class="row">Passive mode (nobody can hurt you, and you cannot fight) <input type="checkbox" class="passive"></label>
     <label class="row">Show performance figures <input type="checkbox" name="showStats"></label>
     <div class="buttons"><button class="primary resume">Resume</button><button class="respawn">Return to start</button><button class="fullscreen">Fullscreen</button><button class="with-friends">Play with friends</button><button class="host-test">Test hosting</button></div>
     <p class="test-result" role="status" hidden></p>
@@ -43,16 +52,19 @@ export class Ui {
   onResume: () => void = () => undefined;
   onPause: () => void = () => undefined;
   onRespawn: () => void = () => undefined;
+  onPassive: (on: boolean) => void = () => undefined;
   onTime: (hours: number) => void = () => undefined;
   onSettings: (changed: keyof Settings) => void = () => undefined;
-  readonly touch: { stick: HTMLElement; knob: HTMLElement; jump: HTMLElement; use: HTMLElement };
+  readonly touch: TouchUi;
   private readonly root: HTMLElement;
 
   constructor(private readonly settings: Settings) {
     this.root = document.getElementById('ui')!;
     this.root.innerHTML = HTML;
     document.body.classList.toggle('touch', platform.isTouch());
-    this.touch = { stick: this.get('.stick'), knob: this.get('.stick i'), jump: this.get('.jump'), use: this.get('.use') };
+    this.touch = { stick: this.get('.stick'), knob: this.get('.stick i'), jump: this.get('.jump'), use: this.get('.use'), fire: this.get('.fire'), aim: this.get('.aim'), kick: this.get('.kick'), reload: this.get('.reload') };
+    const passive = this.get('.passive') as HTMLInputElement;
+    passive.addEventListener('change', () => this.onPassive(passive.checked));
     const time = this.get('.time') as HTMLInputElement;
     time.addEventListener('input', () => {
       this.showTime(Number(time.value));
@@ -116,8 +128,11 @@ export class Ui {
   }
 
   /** @param near Name of a car in reach. @param kmh Speed, or null on foot. */
-  hud(near: string | null, kmh: number | null): void {
+  hud(near: string | null, kmh: number | null, armed: boolean): void {
     const driving = kmh !== null;
+    this.get('.reload').hidden = driving || !armed;
+    for (const s of ['.fire', '.aim', '.kick', '.arms']) this.get(s).hidden = driving;
+    this.set('.fire', armed ? 'Fire' : 'Hit', false);
     this.set('.prompt', near && !driving ? `F  Drive the ${near}` : '');
     this.get('.speed').hidden = !driving;
     if (driving) this.set('.speed b', String(Math.round(kmh)));
@@ -125,11 +140,15 @@ export class Ui {
     this.set('.jump', driving ? 'Brake' : 'Jump');
   }
 
+  showPassive(on: boolean): void {
+    (this.get('.passive') as HTMLInputElement).checked = on;
+  }
+
   /** Changes text only when needed, so the page is not laid out again every frame. */
-  private set(selector: string, text: string): void {
+  private set(selector: string, text: string, hide = true): void {
     const el = this.get(selector);
     if (el.textContent !== text) el.textContent = text;
-    if (selector !== '.speed b') el.hidden = text === '';
+    if (hide && selector !== '.speed b') el.hidden = text === '';
   }
 
   stats(text: string): void {

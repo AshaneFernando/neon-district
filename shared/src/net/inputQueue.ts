@@ -6,7 +6,17 @@ const PATIENCE = 15;
 const BACKLOG = 30;
 const SLACK_WINDOW = 30;
 
-export interface NextInput { frame: InputFrame; /** False while waiting for late input. */ fresh: boolean; waiting: boolean }
+export interface NextInput {
+  frame: InputFrame;
+  /** Host tick on the player's screen when they made this input. */
+  view: number;
+  /** False while waiting for late input. */
+  fresh: boolean;
+  waiting: boolean;
+}
+
+/** The same input carried on, without repeating anything that is a single press. */
+const held = (i: InputFrame): InputFrame => ({ ...i, use: false, kick: false, reload: false, slot: 0, fire: false });
 
 /**
  * One remote player's inputs on the host. Exactly one is used per host tick, whatever arrives,
@@ -15,14 +25,15 @@ export interface NextInput { frame: InputFrame; /** False while waiting for late
 export class InputQueue {
   /** Last input used. */
   ack = 0;
-  private readonly frames = new Map<number, InputFrame>();
+  private readonly frames = new Map<number, { frame: InputFrame; view: number }>();
   private newest = 0;
   private started = false;
   private silent = 0;
   private last: InputFrame = emptyInput();
+  private lastView = 0;
   private depths: number[] = [];
 
-  push(last: number, frames: InputFrame[]): void {
+  push(last: number, frames: InputFrame[], view = 0): void {
     const first = last - frames.length + 1;
     if (!this.started) {
       this.started = true;
@@ -33,7 +44,7 @@ export class InputQueue {
     if (last > this.newest + 3600) return;
     frames.forEach((f, i) => {
       const n = first + i;
-      if (n > this.ack && !this.frames.has(n)) this.frames.set(n, f);
+      if (n > this.ack && !this.frames.has(n)) this.frames.set(n, { frame: f, view: view - (last - n) });
     });
     this.newest = Math.max(this.newest, last);
     if (this.newest - this.ack > BACKLOG) {
@@ -44,25 +55,27 @@ export class InputQueue {
 
   next(): NextInput {
     const n = this.ack + 1;
-    const frame = this.frames.get(n);
-    if (frame) {
+    const found = this.frames.get(n);
+    if (found) {
+      const { frame, view } = found;
       this.frames.delete(n);
       this.ack = n;
       this.silent = 0;
       this.last = frame;
+      this.lastView = view;
       this.note(this.newest - n);
-      return { frame, fresh: true, waiting: false };
+      return { frame, view, fresh: true, waiting: false };
     }
     if (this.newest > this.ack) {
       // Later input is here, so this one is lost for good. Repeat the last one, but never a button tap.
       this.ack = n;
       this.note(this.newest - n);
-      return { frame: { ...this.last, use: false }, fresh: true, waiting: false };
+      return { frame: held(this.last), view: ++this.lastView, fresh: true, waiting: false };
     }
     this.note(0);
     this.silent++;
     const waiting = this.silent <= PATIENCE;
-    return { frame: waiting ? { ...this.last, use: false } : { ...emptyInput(), yaw: this.last.yaw }, fresh: false, waiting };
+    return { frame: waiting ? held(this.last) : { ...emptyInput(), yaw: this.last.yaw, pitch: this.last.pitch }, view: ++this.lastView, fresh: false, waiting };
   }
 
   /** Fewest inputs left waiting over the last half second. */

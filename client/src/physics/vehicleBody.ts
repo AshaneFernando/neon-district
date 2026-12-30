@@ -11,6 +11,7 @@ const BOUNCE = 1.9;
 const DAMPING = 0.55;
 const GRAVITY = 9.81;
 const REVERSE_SPEED = 11;
+export const LIMPING = 0.35;
 
 export interface Wheel { x: number; z: number; front: boolean; grounded: boolean; /** Centre height relative to the body. */ y: number; spin: number; slip: number }
 
@@ -27,6 +28,8 @@ export class VehicleBody {
   speed = 0;
   steer = 0;
   braking = false;
+  /** 1 is as new. Below LIMPING the engine weakens, and at 0 it is dead. */
+  health = 1;
   /** Sudden speed change this tick, for crash sounds. */
   impact = 0;
   /** True when another computer simulates this car and this one only follows. */
@@ -82,6 +85,7 @@ export class VehicleBody {
 
     let push = 0;
     if (!this.braking) push = throttle >= 0 ? driveForce(s, throttle, this.speed) : this.speed > -REVERSE_SPEED ? driveForce(s, throttle, this.speed) * 0.7 : 0;
+    push *= this.health <= 0 ? 0 : this.health < LIMPING ? 0.45 : 1;
     let brake = this.braking ? s.brake * Math.abs(throttle) : 0;
     if (!input) brake = s.brake * 0.5;
     else if (throttle === 0) brake = s.mass * 0.7;
@@ -168,7 +172,7 @@ export class VehicleBody {
   /** Everything another computer needs to continue this car. */
   read(i: number): CarState {
     const { position: p, rotation: q } = this, v = this.body.linvel(), w = this.body.angvel();
-    return { i, px: p.x, py: p.y, pz: p.z, x: q.x, y: q.y, z: q.z, w: q.w, vx: v.x, vy: v.y, vz: v.z, wx: w.x, wy: w.y, wz: w.z, steer: this.steer, braking: this.braking, awake: !this.body.isSleeping() };
+    return { i, px: p.x, py: p.y, pz: p.z, x: q.x, y: q.y, z: q.z, w: q.w, vx: v.x, vy: v.y, vz: v.z, wx: w.x, wy: w.y, wz: w.z, steer: this.steer, braking: this.braking, awake: !this.body.isSleeping(), health: this.health };
   }
 
   /** Continues from a state sent by the host. The visible car glides there unless it is far away. */
@@ -180,6 +184,7 @@ export class VehicleBody {
     this.body.setLinvel({ x: s.vx, y: s.vy, z: s.vz }, s.awake);
     this.body.setAngvel({ x: s.wx, y: s.wy, z: s.wz }, s.awake);
     this.steer = s.steer;
+    this.health = s.health;
     this.position.set(s.px, s.py, s.pz);
     this.rotation.copy(q);
     this.lastVelocity.set(s.vx, s.vy, s.vz);
@@ -248,6 +253,7 @@ export class VehicleBody {
   }
 
   returnHome(): void {
+    this.health = 1;
     this.place({ x: this.home.x, y: this.home.y + RIDE_HEIGHT + 0.05, z: this.home.z }, this.homeYaw);
   }
 

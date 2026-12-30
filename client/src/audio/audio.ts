@@ -1,4 +1,6 @@
+import { Vector3 } from 'three';
 import { assetUrl } from '../core/platform.ts';
+import { FIGHT_SOUNDS, synthesize, type FightSound } from './synth.ts';
 
 const SOUNDS = ['walking', 'jump', 'land', 'engine', 'skid', 'impact'] as const;
 type Sound = (typeof SOUNDS)[number];
@@ -14,6 +16,8 @@ export class GameAudio {
   private engine: Loop | null = null;
   private skid: Loop | null = null;
   private volume = 0.7;
+  private readonly fight = new Map<FightSound, AudioBuffer>();
+  private readonly ear = { at: new Vector3(), right: new Vector3(1, 0, 0) };
 
   setVolume(volume: number): void {
     this.volume = volume;
@@ -34,6 +38,34 @@ export class GameAudio {
     } catch (e) {
       console.warn('Audio is unavailable', e);
     }
+  }
+
+  /** Where the listener is, and which way is right. */
+  listen(at: Vector3, yaw: number): void {
+    this.ear.at.copy(at);
+    this.ear.right.set(Math.cos(yaw), 0, -Math.sin(yaw));
+  }
+
+  /** @param at Where it happens, or null for the player's own sounds. @param carry Distance in metres at which it is half as loud. */
+  effect(sound: FightSound, at: Vector3 | null = null, gain = 1, carry = 12): void {
+    const { context, master } = this, buffer = this.fight.get(sound);
+    if (!context || !master || !buffer || context.state !== 'running') return;
+    const away = at ? at.clone().sub(this.ear.at) : new Vector3(), distance = away.length(), loud = gain / (1 + (distance / carry) ** 2);
+    if (loud < 0.01) return;
+    const source = context.createBufferSource(), level = context.createGain();
+    source.buffer = buffer;
+    source.playbackRate.value = 0.94 + Math.random() * 0.12;
+    level.gain.value = loud;
+    let end: AudioNode = source.connect(level);
+    if (at) {
+      // Distance dulls a sound as well as quietening it.
+      const dull = context.createBiquadFilter(), pan = context.createStereoPanner();
+      dull.frequency.value = Math.max(700, 16_000 / (1 + distance / 18));
+      pan.pan.value = distance < 1 ? 0 : Math.max(-0.85, Math.min(0.85, away.dot(this.ear.right) / distance));
+      end = end.connect(dull).connect(pan);
+    }
+    end.connect(master);
+    source.start();
   }
 
   pause(): void {
@@ -75,6 +107,7 @@ export class GameAudio {
   }
 
   private async load(context: AudioContext): Promise<void> {
+    for (const s of FIGHT_SOUNDS) this.fight.set(s, synthesize(context, s));
     await Promise.all(SOUNDS.map(async (name) => {
       const res = await fetch(assetUrl(`audio/${name}.wav`));
       if (!res.ok) throw new Error(`${name}: ${res.status}`);

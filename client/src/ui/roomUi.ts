@@ -2,6 +2,7 @@ import { CHAT_LIMIT, CODE_LENGTH, NAME_LIMIT, parseCode, REPORT_LINES, type Repo
 import { platform } from '../core/platform.ts';
 import { saveSettings, type Settings } from '../core/settings.ts';
 import { api } from '../net/api.ts';
+import { HostRole } from '../net/host.ts';
 import type { ChatLine, Online } from '../net/online.ts';
 import { tintFor } from '../player/crowd.ts';
 import type { Ui } from './ui.ts';
@@ -20,6 +21,7 @@ export const ROOM_HTML = `
     <label class="field">Your name <input name="name" maxlength="${NAME_LIMIT}" autocomplete="nickname" spellcheck="false"></label>
     <form class="join"><label class="field">Room code <input name="code" maxlength="${CODE_LENGTH + 1}" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button class="primary">Join</button></form>
     <p class="or">Or start a new room and share its code. Up to 8 can play.</p>
+    <label class="row">Players can fight each other <input type="checkbox" name="pvp" checked></label>
     <div class="buttons"><button class="create">Create a room</button><button class="back">Back</button></div>
     <p class="trouble" role="alert"></p>
   </div>
@@ -89,7 +91,7 @@ export class RoomUi {
       get('.friends').hidden = true;
       this.hooks.back();
     });
-    get('.friends .create').addEventListener('click', () => void this.enter(() => online.create(this.keepName(name))));
+    get('.friends .create').addEventListener('click', () => void this.enter(() => online.create(this.keepName(name), get<HTMLInputElement>('.friends [name=pvp]').checked)));
     get<HTMLFormElement>('.friends .join').addEventListener('submit', (e) => {
       e.preventDefault();
       const parsed = parseCode(code.value);
@@ -235,10 +237,15 @@ export class RoomUi {
         this.refresh();
       } else this.askTerms(() => undefined);
     }));
+    const { role } = online;
+    if (role instanceof HostRole) actions.append(button(role.pvp ? 'Turn fighting off' : 'Turn fighting on', () => {
+      role.setPvp(!role.pvp);
+      this.refresh();
+    }));
     actions.append(button('Leave room', () => online.leave()));
     const list = el('ul', '', 'players');
     for (const p of online.roster) list.append(this.playerRow(p.id, p.name));
-    panel.replaceChildren(code, list, actions);
+    panel.replaceChildren(code, list, el('p', role.pvp ? 'Players can fight each other here, except in safe zones.' : 'Fighting is off in this room.'), actions);
   }
 
   private playerRow(id: number, name: string): HTMLElement {

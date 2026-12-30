@@ -119,6 +119,10 @@ ${rows.join('\n')}
 | Building fronts and window lights | \`tools/build-facades.mjs\` |
 | City layout, buildings and street props | \`shared/src/city.ts\`, \`client/src/city\` |
 | Hatchback, coupe and van models | \`client/src/vehicles/model.ts\` |
+| Pistol, rifle and bat models, kick, rifle pose and falling | \`client/src/player/weapons.ts\`, \`avatar.ts\`, \`ragdoll.ts\` |
+| Fight sounds, synthesised | \`client/src/audio/synth.ts\` |
+| Pickups, practice targets, sparks and smoke | \`client/src/render/fight.ts\` |
+| Weapon icons | \`client/src/ui/fightUi.ts\` |
 | App icons | \`tools/build-icons.mjs\` |
 `);
 }

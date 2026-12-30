@@ -1,13 +1,24 @@
+import { WEAPONS, type WeaponName } from '../combat/weapons.ts';
 import { cleanName, filterChat } from './chat.ts';
 import { MAX_PLAYERS } from './packets.ts';
 
 export interface RosterEntry { id: number; name: string }
+
+export interface Score { id: number; knockouts: number; times: number; cash: number }
+/** What knocked someone out. */
+export type Cause = WeaponName | 'kick' | 'car';
+const CAUSES: readonly string[] = [...WEAPONS, 'kick', 'car'];
+const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < 1e9;
 
 /** Reliable messages between a client and the host, sent as JSON. */
 export type GameEvent =
   | { t: 'hello'; epoch: number; name: string }
   | { t: 'roster'; epoch: number; players: RosterEntry[] }
   | { t: 'respawn' }
+  | { t: 'passive'; on: boolean }
+  /** `by` is 0 when nobody else was responsible. */
+  | { t: 'out'; who: number; by: number; cause: Cause }
+  | { t: 'scores'; scores: Score[] }
   | { t: 'chat'; from: number; text: string };
 
 const EVENT_LIMIT = 4096;
@@ -25,6 +36,16 @@ export function parseEvent(raw: string): GameEvent | null {
   }
   if (!m || typeof m !== 'object') return null;
   if (m.t === 'hello' && isEpoch(m.epoch)) return { t: 'hello', epoch: m.epoch, name: cleanName(m.name) };
+  if (m.t === 'passive' && typeof m.on === 'boolean') return { t: 'passive', on: m.on };
+  if (m.t === 'out' && isId(m.who) && (m.by === 0 || isId(m.by)) && CAUSES.includes(m.cause as string)) return { t: 'out', who: m.who, by: m.by as number, cause: m.cause as Cause };
+  if (m.t === 'scores' && Array.isArray(m.scores) && m.scores.length <= MAX_PLAYERS) {
+    const scores: Score[] = [];
+    for (const s of m.scores as Partial<Score>[]) {
+      if (!s || !isId(s.id) || !isCount(s.knockouts) || !isCount(s.times) || !isCount(s.cash)) return null;
+      scores.push({ id: s.id, knockouts: s.knockouts, times: s.times, cash: s.cash });
+    }
+    return { t: 'scores', scores };
+  }
   if (m.t === 'respawn') return { t: 'respawn' };
   if (m.t === 'chat') {
     const text = filterChat(m.text);

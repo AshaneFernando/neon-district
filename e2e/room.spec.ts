@@ -208,3 +208,64 @@ test('wrong codes explain themselves, and solo play works offline afterwards', a
   await expect(page.locator('.stats')).toContainText('fps');
   await context.close();
 });
+
+interface Fighter { health: number; armor: number; knockedOut: number; weapon: string; owned: number; rifleAmmo: number; passive: boolean }
+interface FightGame {
+  camera: { yaw: number; pitch: number };
+  online: { me: { combat: Fighter } };
+  world: { players: Map<number, { combat: Fighter; body: { position: Vec } }>; place(p: unknown, at: Vec & { yaw: number }): void; muzzleLine(p: unknown, yaw: number): Vec };
+}
+test('two players fight: hits, a knockout, scores, respawn, and fighting turned off @crowd', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const a = await open(browser, 'Ann'), b = await open(browser, 'Bob', await codeOf(a)), id = await idOf(b);
+  const combat = (page: Page, i: number) => game(page).evaluate((n) => ({ ...(window.calder as unknown as FightGame).world.players.get(n)!.combat }), i);
+  const face = () => game(a).evaluate((i) => {
+    const w = (window.calder as unknown as FightGame).world, bob = w.players.get(i)!;
+    w.place(w.players.get(1), { x: 30, y: 0.15, z: 80, yaw: Math.PI });
+    w.place(bob, { x: 30.4, y: 0.15, z: 72, yaw: 0 });
+    Object.assign(w.players.get(1)!.combat, { owned: 15, rifleAmmo: 30 });
+    Object.assign(bob.combat, { protection: 0, health: 40 });
+  }, id);
+  const aim = () => game(a).evaluate((i) => {
+    const g = window.calder as unknown as FightGame, t = g.world.players.get(i)!.body.position, m = g.world.players.get(1)!;
+    for (let n = 0; n < 6; n++) {
+      const f = g.world.muzzleLine(m, g.camera.yaw), x = t.x - f.x, y = t.y + 1.1 - f.y, z = t.z - f.z;
+      g.camera.yaw = Math.atan2(-x, -z);
+      g.camera.pitch = Math.atan2(y, Math.hypot(x, z));
+    }
+  }, id);
+  await face();
+  await a.keyboard.press('Digit4');
+  await expect(a.locator('.held')).toHaveText('Rifle');
+  await a.waitForTimeout(400);
+  // The first click only takes hold of the pointer.
+  await a.mouse.click(320, 200);
+  await a.mouse.down({ button: 'right' });
+  await aim();
+  await a.mouse.down();
+  await expect.poll(async () => (await combat(b, id)).knockedOut, { timeout: 15_000 }).toBeGreaterThan(0);
+  await a.mouse.up();
+  await a.mouse.up({ button: 'right' });
+  await expect(b.getByText('Knocked out', { exact: true }).first()).toBeVisible();
+  for (const page of [a, b]) await expect(page.locator('.feed li')).toHaveText('AnnBob');
+  await a.keyboard.down('Tab');
+  await expect(a.locator('.scores tbody tr').first()).toHaveText('Ann10$100');
+  await a.keyboard.up('Tab');
+  await expect.poll(async () => (await combat(b, id)).health, { timeout: 15_000 }).toBe(100);
+  await expect(b.locator('.state')).toHaveText('Safe zone');
+
+  await a.keyboard.press('Escape');
+  await a.getByRole('button', { name: 'Turn fighting off' }).click();
+  await a.getByRole('button', { name: 'Resume' }).click();
+  await expect(b.locator('.state')).toHaveText('Fighting is off');
+  await face();
+  const ammo = (await combat(a, 1)).rifleAmmo;
+  await a.waitForTimeout(400);
+  await aim();
+  await a.mouse.down();
+  await a.waitForTimeout(600);
+  await a.mouse.up();
+  expect((await combat(a, 1)).rifleAmmo).toBeLessThan(ammo);
+  expect((await combat(b, id)).health).toBeGreaterThanOrEqual(40);
+  clean(a, b);
+});

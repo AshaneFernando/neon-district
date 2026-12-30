@@ -12,10 +12,19 @@ export interface InputFrame {
   jump: boolean;
   /** Enter or leave a vehicle. */
   use: boolean;
+  /** Camera pitch in radians. Positive looks up. */
+  pitch: number;
+  fire: boolean;
+  aim: boolean;
+  kick: boolean;
+  reload: boolean;
+  /** Weapon to switch to, from 1, or 0 to keep the current one. */
+  slot: number;
 }
 
 export const emptyInput = (): InputFrame => ({
   moveX: 0, moveY: 0, yaw: 0, sprint: false, walk: false, jump: false, use: false,
+  pitch: 0, fire: false, aim: false, kick: false, reload: false, slot: 0,
 });
 
 const axis = (v: number): number => (Number.isFinite(v) ? Math.min(1, Math.max(-1, v)) : 0);
@@ -36,5 +45,11 @@ export function sanitizeInput(input: InputFrame): InputFrame {
     walk: input.walk === true,
     jump: input.jump === true,
     use: input.use === true,
+    pitch: Number.isFinite(input.pitch) ? Math.min(1.4, Math.max(-1.4, input.pitch)) : 0,
+    fire: input.fire === true,
+    aim: input.aim === true,
+    kick: input.kick === true,
+    reload: input.reload === true,
+    slot: Number.isInteger(input.slot) && input.slot >= 0 && input.slot <= 4 ? input.slot : 0,
   };
 }

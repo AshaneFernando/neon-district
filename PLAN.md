@@ -1,6 +1,6 @@
 # Calder Run: build plan
 
-Status: **M3 built and deployed to staging, awaiting playtest** (browser-only scope approved 2026-12-29).
+Status: **M4 built, awaiting playtest** (browser-only scope approved 2026-12-29).
 Date: 2026-12-29
 
 *Calder Run* is a working title for an open-world action-driving game set in **Port Calder**, a fictional harbour district. You play a courier who takes timed deliveries and street races for cash. A quick web search found no existing game with either name. That is not a trademark clearance, so do one before launch.
@@ -168,6 +168,20 @@ A client sends "I fired weapon W at time T, aiming in direction D". It never sen
 Melee uses the same path with a short swept volume. The client shows muzzle flash and recoil at once, but hit markers and damage appear only when the host confirms.
 
 Trade-off: with lag compensation, a player can occasionally be hit just after reaching cover. The 250 ms cap limits this.
+
+**As built in M4:** the client sends only buttons, view direction and the host tick it was looking at. There is no "I fired" message, so rate of fire, ammunition and shot origin cannot be forged. Safe zones are 14 m around each spawn point.
+
+| Check | Result |
+|---|---|
+| Sending input ten times too fast | No extra shots |
+| Empty gun, or a weapon not owned | Nothing fires |
+| Claiming to see an old position | Rewind stops at 250 ms, so the shot misses |
+| Sending damage, knockouts, scores or a player state | Ignored |
+| Aiming at a running player where they are shown, 150 ms and 3% loss | More than 60% of automatic fire hits |
+| Shooting through walls, beyond range, into safe zones, at passive or protected players | No damage |
+| Host leaves in the middle of a fight | Health, armour, ammunition, cash and the fighting setting carry over |
+
+Crashing a car can hurt its driver but never knocks them out. This stops ramming from getting around passive mode and safe zones. A player hosting the room could still cheat, which was accepted for private rooms.
 
 ### 4.6 Host migration (D5)
 

@@ -1,11 +1,13 @@
 import { Quaternion, Vector3 } from 'three';
 import {
-  decodePacket, encodeInput, filterChat, INPUT_EVERY, INPUT_REPEAT, parseEvent, PlayoutClock, roundInput, TICK_DT, Track, wrapAngle,
-  type CarState, type InputFrame, type LocomotionState, type PlayerState, type RosterEntry, type Snapshot,
+  askPassive, createCombat, decodePacket, direction, GUNS, limitInput, scatter, stepCombat, STRIKE_NAMES,
+   encodeInput, filterChat, INPUT_EVERY, INPUT_REPEAT, parseEvent, PlayoutClock, roundInput, TICK_DT, Track, wrapAngle,
+  type Attack, type CarState, type CashDrop, type CombatState, type Effect, type InputFrame, type LocomotionState, type PlayerState, type RosterEntry, type Score, type Snapshot,
 } from '@calder/shared';
 import type { VehicleBody } from '../physics/vehicleBody.ts';
+import type { Handover } from '../sim/combat.ts';
 import type { Player, World } from '../sim/world.ts';
-import type { Role, RoleEvents, Send } from './role.ts';
+import { canReturn, type Role, type RoleEvents, type Send } from './role.ts';
 
 const HISTORY = 240;
 /** Errors smaller than this are rounding, not mistakes. */
@@ -30,6 +32,17 @@ export class ClientRole implements Role {
   /** Size of the latest correction in metres, for tests and the performance figures. */
   correction = 0;
   readonly playout = new PlayoutClock();
+  pvp = true;
+  pickups = 0;
+  targets = 0;
+  drops: CashDrop[] = [];
+  scoreList: Score[] = [];
+  private readonly fighters = new Map<number, CombatState>();
+  private readonly effects: Effect[] = [];
+  /** Effects waiting for the moment they belong to, since others are shown slightly in the past. */
+  private later: { at: number; e: Effect }[] = [];
+  private lastEffect = -1;
+  private view = 0;
   private seq = 0;
   private newest = 0;
   private readonly inputs = new Map<number, InputFrame>();
@@ -52,8 +65,26 @@ export class ClientRole implements Role {
     this.send(this.hostId, 'events', JSON.stringify({ t: 'hello', epoch: this.epoch, name: this.name }));
   }
 
-  respawn(): void {
+  respawn(): boolean {
+    if (!canReturn(this.me.combat)) return false;
     this.send(this.hostId, 'events', JSON.stringify({ t: 'respawn' }));
+    return true;
+  }
+
+  setPassive(on: boolean): boolean {
+    // The host decides. This only answers at once with what it is going to say.
+    if (!askPassive({ ...this.me.combat }, on)) return false;
+    this.send(this.hostId, 'events', JSON.stringify({ t: 'passive', on }));
+    return true;
+  }
+
+  takeEffects(): Effect[] {
+    return this.effects.splice(0);
+  }
+
+  /** What this player would need to become the host. */
+  handover(): Handover {
+    return { pvp: this.pvp, pickups: this.pickups, targets: this.targets, drops: this.drops, fighters: this.fighters, scores: this.scoreList };
   }
 
   say(text: string): void {
@@ -66,6 +97,8 @@ export class ClientRole implements Role {
     if (typeof data === 'string') {
       const e = parseEvent(data);
       if (e?.t === 'chat') this.events.chat(e.from, e.text);
+      if (e?.t === 'out') this.events.out(e.who, e.by, e.cause);
+      if (e?.t === 'scores') this.scoreList = e.scores;
       if (e?.t === 'roster' && e.epoch === this.epoch) {
         this.roster = e.players;
         this.events.roster();
@@ -90,13 +123,38 @@ export class ClientRole implements Role {
     if (n % INPUT_EVERY === 0) {
       const frames: InputFrame[] = [];
       for (let i = Math.max(1, n - INPUT_REPEAT + 1); i <= n; i++) frames.push(this.inputs.get(i)!);
-      this.send(this.hostId, 'state', encodeInput({ epoch: this.epoch, last: n, frames }));
+      this.send(this.hostId, 'state', encodeInput({ epoch: this.epoch, last: n, view: this.view, frames }));
     }
     this.showOthers();
     // Getting in and out waits for the host, so two people can never take the same car.
-    if (this.ready) world.control(me, input, false);
+    const attack = this.ready ? world.control(me, input, false) : null;
+    if (attack) this.showOwn(attack, input, n);
     world.step();
     this.remember(n);
+  }
+
+  /** Shows this player's own attack at once. Whether it hit anyone is for the host to say. */
+  private showOwn(a: Attack, input: InputFrame, n: number): void {
+    const { me, world } = this, at = me.body.position;
+    const base = { n: 0, by: me.id, target: 0, weapon: me.combat.weapon };
+    if (a.kind !== 'shot') {
+      if (a.kind === 'start') this.effects.push({ ...base, kind: 'strike', strike: STRIKE_NAMES.indexOf(a.strike), amount: 0, x: at.x, y: at.y + 1.2, z: at.z });
+      return;
+    }
+    const from = world.muzzleLine(me, input.yaw), d = scatter(direction(input.yaw, input.pitch), a.cone, me.id, n);
+    const far = world.physics.ray(from, d, GUNS[a.weapon].range, false, me.body.body);
+    this.effects.push({ ...base, kind: 'shot', strike: 0, amount: Math.min(255, far), x: from.x + d.x * far, y: from.y + d.y * far, z: from.z + d.z * far });
+  }
+
+  private hear(s: Snapshot): void {
+    for (const e of s.effects) {
+      if (this.lastEffect >= 0 && ((e.n - this.lastEffect) & 0xffff) - 1 >= 32_767) continue;
+      this.lastEffect = e.n;
+      // Already shown when the button was pressed.
+      if (e.by === this.me.id && (e.kind === 'shot' || e.kind === 'strike')) continue;
+      if (e.by === this.me.id || e.target === this.me.id) this.effects.push(e);
+      else this.later.push({ at: s.tick, e });
+    }
   }
 
   private remember(n: number): void {
@@ -109,6 +167,7 @@ export class ClientRole implements Role {
 
   private apply(s: Snapshot, full: boolean): void {
     // Full states travel on the other channel and can be overtaken, so only the first one is applied as current.
+    if (full) for (const f of s.fighters) this.fighters.set(f.id, f.combat);
     if (full && this.ready) return this.fillGaps(s);
     if (!full && (!this.ready || s.tick <= this.newest)) return;
     this.newest = s.tick;
@@ -118,6 +177,14 @@ export class ClientRole implements Role {
     const drift = s.hours - this.world.hours;
     if (Math.abs(drift) > 0.05) this.world.hours = s.hours;
 
+    if (this.pvp !== s.pvp) {
+      this.pvp = s.pvp;
+      this.events.roster();
+    }
+    this.pickups = s.pickups;
+    this.targets = s.targets;
+    this.drops = s.drops;
+    this.hear(s);
     this.applyPlayers(s);
     const driven = new Set(s.players.map((p) => p.car));
     for (const c of s.cars) this.applyCar(c, s, full, driven.has(c.i));
@@ -145,6 +212,7 @@ export class ClientRole implements Role {
       let player = world.players.get(p.id);
       if (!player) player = world.add(p.id, true, { x: p.x, y: p.y, z: p.z, yaw: p.facing });
       player.remote = true;
+      this.showFight(player, p);
       let track = this.playerTracks.get(p.id);
       if (!track) this.playerTracks.set(p.id, (track = new Track()));
       track.add(s.tick, p);
@@ -158,9 +226,18 @@ export class ClientRole implements Role {
     }
   }
 
+  /** Copies what can be seen of someone else's fight. */
+  private showFight(player: Player, p: PlayerState): void {
+    const c = player.combat;
+    Object.assign(c, { weapon: p.weapon, health: p.health, passive: p.passive, reload: p.reloading ? Math.max(1, c.reload) : 0, down: p.down ? 2 : 0, knockedOut: p.knockedOut ? 2 : 0, protection: p.protected ? 2 : 0 });
+    player.pitch = p.pitch;
+    player.aiming = p.aiming;
+  }
+
   private applyCar(c: CarState, s: Snapshot, full: boolean, drivenByOther: boolean): void {
     const car = this.world.cars[c.i];
     if (!car) return;
+    car.health = c.health;
     if (drivenByOther) {
       let track = this.carTracks.get(c.i);
       if (!track) {
@@ -215,6 +292,17 @@ export class ClientRole implements Role {
   private applySelf(s: NonNullable<Snapshot['self']>, ack: number, full: boolean): void {
     const { me, world } = this;
     if (s.car >= world.cars.length) return;
+    // The host's word on health and ammunition is final. Then everything it has not seen yet is played again on top.
+    Object.assign(me.combat, createCombat(), s.combat);
+    const inputs: InputFrame[] = [], numbers: number[] = [];
+    for (let n = ack + 1; !full && n <= this.seq; n++) {
+      const raw = this.inputs.get(n);
+      if (!raw) continue;
+      const input = limitInput(me.combat, raw);
+      stepCombat(me.combat, input, s.car >= 0);
+      inputs.push(input);
+      numbers.push(n);
+    }
     if (s.car >= 0) {
       if (me.car !== s.car) world.seat(me, s.car);
       return;
@@ -225,13 +313,6 @@ export class ClientRole implements Role {
     const error = then && then.car < 0 ? Math.hypot(then.x - s.x, then.y - s.y, then.z - s.z) : Infinity;
     this.correction = Number.isFinite(error) ? error : 0;
     if (!full && !wasDriving && error < FOOT_ERROR && Math.hypot(then!.state.vx - s.vx, then!.state.vz - s.vz) < 0.1) return;
-    const inputs: InputFrame[] = [], numbers: number[] = [];
-    for (let n = ack + 1; !full && n <= this.seq; n++) {
-      const input = this.inputs.get(n);
-      if (!input) continue;
-      inputs.push(input);
-      numbers.push(n);
-    }
     const { vx, vy, vz, facing, grounded, sinceGrounded, jumpQueued, jumpHeld } = s;
     me.body.rewind(s, { vx, vy, vz, facing, grounded, sinceGrounded, jumpQueued, jumpHeld }, inputs, (i) => {
       this.moments.set(numbers[i]!, { ...me.body.position, car: -1, state: { ...me.body.state } });
@@ -248,7 +329,12 @@ export class ClientRole implements Role {
 
   /** Places everyone else where they were a moment ago, between two known states. */
   private showOthers(): void {
-    const tick = this.playout.advance(this.now());
+    const tick = (this.view = this.playout.advance(this.now()));
+    this.later = this.later.filter((l) => {
+      if (l.at > tick) return true;
+      this.effects.push(l.e);
+      return false;
+    });
     for (const [i, track] of this.carTracks) {
       const s = track.around(tick), car = this.world.cars[i];
       if (!s || !car?.remote) continue;
