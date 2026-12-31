@@ -151,7 +151,20 @@ export class Game {
       const steady = (this.online.me.aiming ? 0.6 : 1) * (this.aimed ? AIM.slow : 1);
       camera.look(dx * steady, dy * steady);
     };
-    controls.onWheel = (open) => (open && !this.driving ? this.fightUi.openWheel() : this.fightUi.closeWheel());
+    controls.onWheel = (open, key) => {
+      if (!open) this.fightUi.closeWheel(key);
+      else if (this.driving || (key && this.fightUi.wheelOpen)) this.fightUi.closeWheel();
+      else this.fightUi.openWheel();
+    };
+    controls.onSlot = (slot) => {
+      this.fightUi.dropWheel();
+      this.chooseWeapon(slot);
+    };
+    controls.onClick = () => {
+      if (!this.fightUi.wheelOpen) return false;
+      this.fightUi.closeWheel();
+      return true;
+    };
     controls.onPoint = (x, y) => this.fightUi.pointWheel(x, y);
     controls.onCycle = (step) => this.cycleWeapon(step);
     controls.onScores = (show) => (this.scoresShown = show);
@@ -160,7 +173,7 @@ export class Game {
       // Asking again during the wait calls it off.
       this.setPassive(c.passiveIn > 0 ? c.passive : !c.passive);
     };
-    this.fightUi.onChoose = (slot) => controls.choose(slot);
+    this.fightUi.onChoose = (slot) => this.chooseWeapon(slot);
     ui.onPassive = (on) => this.setPassive(on);
     ui.onScores = (show) => (this.scoresShown = show);
     ui.onStart = () => {
@@ -278,6 +291,13 @@ export class Game {
   private setPassive(on: boolean): void {
     if (!this.online.role.setPassive(on)) this.rooms.notice(PASSIVE_REFUSED);
     this.ui.showPassive(this.online.me.combat.passive || (on && this.online.me.combat.passiveIn > 0));
+  }
+
+  private chooseWeapon(slot: number): void {
+    const weapon = WEAPONS[slot - 1];
+    if (!weapon || this.driving) return;
+    if (owns(this.online.me.combat, weapon)) this.controls.choose(slot);
+    else this.rooms.notice(`You have not found a ${weapon} yet. Look for one lying in the city.`);
   }
 
   private cycleWeapon(step: number): void {

@@ -47,7 +47,7 @@ npm run dev:phone    # also prints an address for phones on the same Wi-Fi
 | Aim | Hold right click | Aim button (toggle) | Left trigger |
 | Kick | V | Kick button | B |
 | Reload | R | Reload button | X |
-| Weapons | Hold Q and point, 1 to 4, or scroll | Tap Weapon, or slide from it towards one and let go | Hold LB and point, or RB |
+| Weapons | Tap Q, point and click. Or hold Q and point, 1 to 4, or scroll | Tap Weapon, or slide from it towards one and let go | Hold LB and point, or RB |
 | Scores, in a room | Hold Tab | Scores button | Hold Back |
 | Passive mode | P, or the menu | Menu | Menu |
 | Chat, in a room | T or Enter | Chat button | None |

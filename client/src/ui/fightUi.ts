@@ -45,6 +45,7 @@ export class FightUi {
   private readonly wheel: HTMLElement;
   private wheelAt = { x: 0, y: 0 };
   private picked = 0;
+  private openedAt = 0;
   private markUntil = 0;
   private hurtLevel = 0;
   private readonly shown = new Map<string, string>();
@@ -52,8 +53,8 @@ export class FightUi {
   constructor(private readonly ui: Ui) {
     this.wheel = ui.get('.wheel');
     for (const b of this.wheel.querySelectorAll('button')) b.addEventListener('click', () => {
-      this.onChoose(Number(b.dataset.slot));
       this.wheel.hidden = true;
+      this.onChoose(Number(b.dataset.slot));
     });
   }
 
@@ -102,7 +103,7 @@ export class FightUi {
     }
     this.show('.out', c.knockedOut > 0);
     if (c.knockedOut > 0) this.text('.out span', `Back on your feet in ${Math.max(1, seconds(c.knockedOut))}`);
-    if (c.knockedOut > 0 && this.wheelOpen) this.wheel.hidden = true;
+    if ((c.knockedOut > 0 || s.driving) && this.wheelOpen) this.wheel.hidden = true;
 
     this.hurtLevel = Math.max(0, this.hurtLevel - dt * 1.6);
     const edge = Math.min(1, this.hurtLevel + (c.health < 30 ? (30 - c.health) / 60 : 0)).toFixed(2);
@@ -182,12 +183,15 @@ export class FightUi {
     if (!c || c.knockedOut > 0) return;
     this.wheelAt = { x: 0, y: 0 };
     this.picked = 0;
+    this.openedAt = performance.now();
     for (const b of this.wheel.querySelectorAll('button')) {
       const weapon = WEAPONS[Number(b.dataset.slot) - 1] as WeaponName, ammo = ammoOf({ ...c, weapon });
-      b.disabled = !owns(c, weapon);
+      const missing = !owns(c, weapon);
+      // Still answers a tap, to say why it cannot be chosen.
+      b.setAttribute('aria-disabled', String(missing));
       b.classList.toggle('now', c.weapon === weapon);
       b.classList.remove('picked');
-      b.querySelector('small')!.textContent = b.disabled ? 'not found yet' : ammo ? `${ammo.loaded} / ${ammo.spare}` : '';
+      b.querySelector('small')!.textContent = missing ? 'not found yet' : ammo ? `${ammo.loaded} / ${ammo.spare}` : '';
     }
     this.wheel.hidden = false;
   }
@@ -202,12 +206,17 @@ export class FightUi {
     if (length < 25) return;
     // Top, right, bottom, left, in the order of the slots.
     this.picked = Math.abs(p.y) > Math.abs(p.x) ? (p.y < 0 ? 1 : 3) : p.x > 0 ? 2 : 4;
-    for (const b of this.wheel.querySelectorAll('button')) b.classList.toggle('picked', Number(b.dataset.slot) === this.picked && !b.disabled);
+    for (const b of this.wheel.querySelectorAll('button')) b.classList.toggle('picked', Number(b.dataset.slot) === this.picked && b.ariaDisabled !== 'true');
   }
 
-  /** Closes the wheel and takes what was pointed at. */
-  closeWheel(): void {
-    if (!this.wheelOpen) return;
+  /** Closes the wheel without choosing. */
+  dropWheel(): void {
+    this.wheel.hidden = true;
+  }
+
+  /** Closes the wheel and takes what was pointed at. @param tapped Leave it open after a quick tap, to point and click. */
+  closeWheel(tapped = false): void {
+    if (!this.wheelOpen || (tapped && !this.picked && performance.now() - this.openedAt < 250)) return;
     this.wheel.hidden = true;
     if (this.picked) this.onChoose(this.picked);
   }

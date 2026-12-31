@@ -13,8 +13,12 @@ export interface PadInput { moveX: number; moveY: number; sprint: boolean; jump:
 export class Controls {
   /** Called with a camera turn in radians. */
   onLook: (dx: number, dy: number) => void = () => undefined;
-  /** Weapon wheel opened or closed by its key. */
-  onWheel: (open: boolean) => void = () => undefined;
+  /** Weapon wheel opened or closed. @param key By the keyboard, where a quick tap leaves it open. */
+  onWheel: (open: boolean, key?: boolean) => void = () => undefined;
+  /** A number key asked for a weapon. */
+  onSlot: (slot: number) => void = () => undefined;
+  /** Left click. Returns true when it was used for something other than attacking. */
+  onClick: () => boolean = () => false;
   /** Next or previous weapon. */
   onCycle: (step: number) => void = () => undefined;
   onScores: (show: boolean) => void = () => undefined;
@@ -36,6 +40,8 @@ export class Controls {
   private kickTapped = false;
   private reloadTapped = false;
   private slot = 0;
+  /** Ticks left to keep asking, because a weapon cannot change until a blow has landed. */
+  private slotFor = 0;
   /** Clicks since the pointer was asked for but not given, which means this browser refuses it. */
   private refused = 0;
   private readonly keys = new Set<string>();
@@ -59,16 +65,16 @@ export class Controls {
       if (e.code === 'KeyF') this.useTapped = true;
       if (e.code === 'KeyR') this.reloadTapped = true;
       if (e.code === 'KeyV') this.kickTapped = true;
-      if (e.code === 'KeyQ') this.onWheel(true);
+      if (e.code === 'KeyQ') this.onWheel(true, true);
       if (e.code === 'Tab') this.onScores(true);
       if (e.code === 'KeyP') this.onPassive();
       if (e.code === 'KeyE') this.onJob();
-      if (e.code.startsWith('Digit')) this.choose(Number(e.code.slice(5)));
+      if (e.code.startsWith('Digit')) this.onSlot(Number(e.code.slice(5)));
       if (e.code === 'KeyC') this.walkToggle = !this.walkToggle;
     });
     addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
-      if (e.code === 'KeyQ') this.onWheel(false);
+      if (e.code === 'KeyQ') this.onWheel(false, true);
       if (e.code === 'Tab') this.onScores(false);
     });
     addEventListener('blur', () => this.release());
@@ -100,6 +106,7 @@ export class Controls {
 
   choose(slot: number): void {
     this.slot = slot;
+    this.slotFor = 24;
   }
 
   get aiming(): boolean {
@@ -131,7 +138,7 @@ export class Controls {
       slot: this.slot,
     };
     this.jumpTapped = this.useTapped = this.fireTapped = this.kickTapped = this.reloadTapped = false;
-    this.slot = 0;
+    if (--this.slotFor <= 0) this.slot = 0;
     return frame;
   }
 
@@ -144,6 +151,7 @@ export class Controls {
     let dragging = false;
     this.canvas.addEventListener('mousedown', (e) => {
       if (!this.enabled) return;
+      if (e.button === 0 && this.onClick()) return;
       dragging = true;
       // The click that takes hold of the pointer is not a shot. Where the browser refuses, later clicks are.
       const held = document.pointerLockElement === this.canvas;
