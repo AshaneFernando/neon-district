@@ -8,6 +8,11 @@
   },
   "dependencies": {
     "@calder/shared": "0.1.0",
+    "@capacitor-community/keep-awake": "9.0.0",
+    "@capacitor/app": "9.0.3",
+    "@capacitor/clipboard": "9.0.3",
+    "@capacitor/core": "9.2.1",
+    "@capacitor/haptics": "9.0.0",
     "@dimforge/rapier3d-compat": "0.21.0",
     "n8ao": "2.1.2",
     "postprocessing": "6.39.6",

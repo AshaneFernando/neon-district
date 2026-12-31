@@ -1,0 +1,15 @@
+{
+  "appId": "io.github.ashanefernando.calderrun",
+  "appName": "Calder Run",
+  "webDir": "www",
+  "backgroundColor": "#16323b",
+  "plugins": {
+    "SystemBars": {
+      "hidden": true,
+      "initialViewportFitValueHint": "cover"
+    }
+  },
+  "ios": {
+    "contentInset": "never"
+  }
+}

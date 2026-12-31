@@ -8,3 +8,5 @@ test-results/
 playwright-report/
 *.log
 .cache/
+mobile/www/
+mobile/ios/App/CapApp-SPM/symlinks/

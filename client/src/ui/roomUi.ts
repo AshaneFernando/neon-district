@@ -1,5 +1,5 @@
 import { CHAT_LIMIT, CODE_LENGTH, NAME_LIMIT, parseCode, REPORT_LINES, type ReportReason } from '@calder/shared';
-import { platform } from '../core/platform.ts';
+import { platform, webUrl } from '../core/platform.ts';
 import { saveSettings, TERMS, type Settings } from '../core/settings.ts';
 import { api } from '../net/api.ts';
 import { HostRole } from '../net/host.ts';
@@ -37,7 +37,7 @@ export const ROOM_HTML = `
       <li>Never share your full name, address, phone number or passwords.</li>
       <li>You can block or report anyone from the menu.</li>
       <li>Voice is never recorded by the game, but the people who hear you could record it.</li>
-      <li>Messages go to everyone in the room and are not kept. If you report someone, up to ${REPORT_LINES} of their recent messages and both room names are saved so the report can be reviewed. <a href="privacy.html" target="_blank" rel="noopener">More about privacy</a></li>
+      <li>Messages go to everyone in the room and are not kept. If you report someone, up to ${REPORT_LINES} of their recent messages and both room names are saved so the report can be reviewed. <a href="${webUrl('privacy.html')}" target="_blank" rel="noopener">More about privacy</a></li>
     </ul>
     <div class="buttons"><button class="agree">I'm 13 or over and I agree</button><button class="child">I'm under 13</button><button class="later">Not now</button></div>
   </div>
@@ -297,7 +297,7 @@ export class RoomUi {
   }
 
   private async copyInvite(code: string): Promise<void> {
-    const url = new URL(location.href);
+    const url = new URL(webUrl(''), location.href);
     url.search = '';
     url.hash = `room=${code}`;
     this.notice((await platform.copy(url.href)) ? 'Invite link copied.' : `Share this code: ${code}`);

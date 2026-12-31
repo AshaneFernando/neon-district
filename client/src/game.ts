@@ -436,6 +436,15 @@ export class Game {
       // A gamepad press may start the game, but only a tap, click or key may start sound.
       if (!this.menuOpen) void this.audio.unlock();
     });
+    platform.onBack(() => {
+      const open = [...document.querySelectorAll<HTMLElement>('.screen:not(.boot, .pause)')].filter((s) => !s.hidden).at(-1);
+      const close = open?.querySelector<HTMLElement>('.later, .cancel, .close, .back');
+      if (close) close.click();
+      else if (!this.menuOpen) this.pause();
+      else if (this.ui.get('.boot').hidden) this.resume();
+      else return false;
+      return true;
+    });
     // The browser takes Esc for itself while the pointer is locked, so watch the lock too.
     document.addEventListener('pointerlockchange', () => {
       if (!document.pointerLockElement && this.controls.enabled) this.pause();

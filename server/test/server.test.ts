@@ -138,6 +138,13 @@ describe('api', () => {
     for (let i = 0; i < 12; i++) last = (await post(`/api/rooms/${code}/turn`, { id: a.id, token: a.token })).status;
     expect(last).toBe(429);
   });
+  test('the phone apps are let in', async () => {
+    for (const Origin of ['https://localhost', 'capacitor://localhost']) {
+      const answer = await post('/api/rooms', { version: PROTOCOL }, { Origin });
+      expect(answer.status).toBe(201);
+      expect(answer.headers.get('Access-Control-Allow-Origin')).toBe(Origin);
+    }
+  });
   test('bad requests and other websites are refused', async () => {
     expect((await post('/api/rooms', { version: 99 })).status).toBe(409);
     expect((await post('/api/rooms', '{broken')).status).toBe(400);

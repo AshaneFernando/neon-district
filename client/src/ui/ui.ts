@@ -1,5 +1,5 @@
 import './style.css';
-import { platform } from '../core/platform.ts';
+import { platform, webUrl } from '../core/platform.ts';
 import type { Settings } from '../core/settings.ts';
 import type { TouchUi } from '../input/controls.ts';
 import { FIGHT_HTML } from './fightUi.ts';
@@ -70,7 +70,7 @@ const HTML = `
     <p class="test-result" role="status" hidden></p>
     <button class="copy-result" hidden>Copy the result</button>
     <p class="offline" hidden>Saved on this device, so solo play works without a connection.</p>
-    <p><a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p>
+    <p><a href="${webUrl('privacy.html')}" target="_blank" rel="noopener">Privacy</a></p>
   </div>
 </div>
 <div class="screen rotate"><h2>Turn your device sideways</h2><p>Calder Run is played in landscape.</p></div>` + ROOM_HTML;

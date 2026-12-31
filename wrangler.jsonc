@@ -14,7 +14,7 @@
     { "name": "JOIN_LIMIT", "namespace_id": "4102", "simple": { "limit": 200, "period": 60 } },
     { "name": "API_LIMIT", "namespace_id": "4103", "simple": { "limit": 200, "period": 60 } }
   ],
-  "vars": { "ALLOWED_ORIGINS": "" },
+  "vars": { "ALLOWED_ORIGINS": "https://localhost capacitor://localhost" },
   "env": {
     "staging": {
       "name": "calder-run-staging",
@@ -26,7 +26,8 @@
         { "name": "JOIN_LIMIT", "namespace_id": "4202", "simple": { "limit": 40, "period": 60 } },
         { "name": "API_LIMIT", "namespace_id": "4203", "simple": { "limit": 40, "period": 60 } }
       ],
-      "vars": { "ALLOWED_ORIGINS": "https://ashanefernando.github.io" }
+      // The last two are the Android and iOS apps.
+      "vars": { "ALLOWED_ORIGINS": "https://ashanefernando.github.io https://localhost capacitor://localhost" }
     },
     "production": {
       "name": "calder-run",
@@ -37,7 +38,7 @@
         { "name": "JOIN_LIMIT", "namespace_id": "4302", "simple": { "limit": 40, "period": 60 } },
         { "name": "API_LIMIT", "namespace_id": "4303", "simple": { "limit": 40, "period": 60 } }
       ],
-      "vars": { "ALLOWED_ORIGINS": "" }
+      "vars": { "ALLOWED_ORIGINS": "https://localhost capacitor://localhost" }
     }
   }
 }

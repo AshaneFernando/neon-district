@@ -1,6 +1,12 @@
-/** Every browser-specific feature lives here, so a native wrapper would only need to replace this file. */
+/** Every feature that differs between browsers and the apps lives here. */
 
 const PREFIX = 'calder.';
+
+/** True in the iOS and Android apps. */
+export const APP = import.meta.env.MODE === 'app';
+/** Empty when the game and the server share an address. The apps and separate sites set this at build time. */
+export const SERVER = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '') ?? '';
+const native = APP ? (await import('./native.ts')).native : null;
 
 /** Chrome and Edge offer to install the game once, soon after the page opens, so listen from the start. */
 type InstallOffer = Event & { prompt(): Promise<unknown>; userChoice: Promise<{ outcome: string }> };
@@ -18,6 +24,9 @@ let awake: WakeLockSentinel | null = null, wantAwake = false;
 
 /** Address of a file in public/assets, wherever the game is hosted. */
 export const assetUrl = (path: string): string => `${import.meta.env.BASE_URL}assets/${path}`;
+
+/** Address of a page that opens in a browser. An app's own address means nothing outside it. */
+export const webUrl = (path: string): string => APP ? `${SERVER}/${path}` : path;
 
 export const platform = {
   isTouch: (): boolean => matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0,
@@ -41,6 +50,7 @@ export const platform = {
 
   /** Returns false where the browser does not allow it, such as pages without HTTPS. */
   async copy(text: string): Promise<boolean> {
+    if (native) return native.copy(text);
     try {
       await navigator.clipboard.writeText(text);
       return true;
@@ -77,14 +87,16 @@ export const platform = {
   },
 
   /** A short buzz. iPhones do not offer this to web pages. */
-  canVibrate: (): boolean => platform.isTouch() && 'vibrate' in navigator,
+  canVibrate: (): boolean => platform.isTouch() && (APP || 'vibrate' in navigator),
   buzz(ms: number): void {
+    if (native) return native.buzz(ms);
     // Browsers refuse, with a warning, until the page has been touched.
     if (platform.canVibrate() && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate(Math.round(ms));
   },
 
   /** Stops the screen from dimming while nothing is being touched. */
   async keepAwake(on: boolean): Promise<void> {
+    if (native) return native.keepAwake(on);
     wantAwake = on;
     if (!on) {
       void awake?.release();
@@ -102,7 +114,7 @@ export const platform = {
   },
 
   /** True when opened from the home screen or as an app. */
-  isInstalled: (): boolean => matchMedia('(display-mode: standalone)').matches || (matchMedia('(display-mode: fullscreen)').matches && !document.fullscreenElement) || (navigator as Navigator & { standalone?: boolean }).standalone === true,
+  isInstalled: (): boolean => APP || matchMedia('(display-mode: standalone)').matches || (matchMedia('(display-mode: fullscreen)').matches && !document.fullscreenElement) || (navigator as Navigator & { standalone?: boolean }).standalone === true,
   /** iPhones and iPads can only be told how. */
   installs: (): 'button' | 'by hand' | null => platform.isInstalled() ? null : offer ? 'button' : 'standalone' in navigator && platform.isTouch() ? 'by hand' : null,
   onInstallChange(then: () => void): void {
@@ -125,7 +137,11 @@ export const platform = {
     active?.postMessage('save');
   },
 
-  canFullscreen: (): boolean => document.fullscreenEnabled === true,
+  /** Android's Back button. Browsers keep it for themselves. */
+  onBack: (handled: () => boolean): void => native?.onBack(handled),
+
+  /** The apps always fill the screen. */
+  canFullscreen: (): boolean => !APP && document.fullscreenEnabled === true,
   isFullscreen: (): boolean => document.fullscreenElement !== null,
 
   async toggleFullscreen(): Promise<void> {

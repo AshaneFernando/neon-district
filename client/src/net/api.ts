@@ -1,7 +1,5 @@
 import { PROTOCOL, type ReportReason } from '@calder/shared';
-
-/** Empty when the game and the server share an address. A separate site sets this at build time. */
-const BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '') ?? '';
+import { SERVER as BASE } from '../core/platform.ts';
 
 export interface Session { code: string; id: number; token: string }
 export interface IceAnswer { iceServers: RTCIceServer[]; relay: boolean; expiresIn: number }

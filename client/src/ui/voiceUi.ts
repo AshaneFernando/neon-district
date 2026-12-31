@@ -1,4 +1,4 @@
-import { platform } from '../core/platform.ts';
+import { APP, platform } from '../core/platform.ts';
 import { saveSettings, type Settings } from '../core/settings.ts';
 import type { Online } from '../net/online.ts';
 import { tintFor } from '../player/crowd.ts';
@@ -26,8 +26,8 @@ export const VOICE_HUD = `
 <div class="mic-state" role="status" hidden></div>`;
 
 const TROUBLE: Partial<Record<MicState, string>> = {
-  asking: 'Your browser is asking to use the microphone. You can already hear others.',
-  denied: 'The microphone is blocked, so others cannot hear you. You can still hear them. To talk, allow the microphone in your browser\'s site settings, then try again.',
+  asking: 'You are being asked to allow the microphone. You can already hear others.',
+  denied: `The microphone is blocked, so others cannot hear you. You can still hear them. To talk, allow the microphone in your ${APP ? 'phone' : 'browser'}'s settings, then try again.`,
   missing: 'No microphone was found. You can still hear others.',
   busy: 'The microphone could not be opened. Another app may be using it. You can still hear others.',
   insecure: 'Browsers only allow the microphone on secure (https) pages. You can still hear others.',
@@ -79,7 +79,7 @@ export class VoiceUi {
     const { ui, voice, settings } = this, live = voice.mic === 'live', trouble = TROUBLE[voice.mic];
     ui.get('.voice-panel').hidden = !this.online.room || settings.chat === 'child';
     ui.get('.voice-switch').textContent = voice.on ? 'Turn voice off' : 'Turn voice on';
-    ui.get('.voice-text').textContent = !voice.on ? 'Talk with the people in this room. Your browser will ask to use the microphone.'
+    ui.get('.voice-text').textContent = !voice.on ? 'Talk with the people in this room. You will be asked to allow the microphone.'
       : trouble ?? (settings.voiceMode === 'open' ? 'Your microphone is on all the time. Use Mute whenever you want privacy.' : platform.isTouch() ? 'Hold the Talk button to speak.' : 'Hold B to speak. Press N to change who hears you.');
     ui.get('.voice-retry').hidden = !voice.on || !trouble || voice.mic === 'asking';
     ui.get('.voice-options').hidden = !voice.on;
